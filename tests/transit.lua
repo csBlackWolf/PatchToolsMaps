@@ -2,7 +2,8 @@ local now,server=100,1700000000
 function GetTime() return now end
 function GetServerTime() return server+now end
 function GetNormalizedRealmName() return "TestRealm" end
-function GetBuildInfo() return "test","123" end
+local build="123"
+function GetBuildInfo() return "test",build end
 function GetChannelName() return 7 end
 function LeaveChannelByName() end
 function IsInGuild() return false end
@@ -24,8 +25,8 @@ function C_ChatInfo.SendAddonMessage(prefix,text,dist,target)
     active=sender
 end
 PatchTools={isForever=true}
-local function client(name)
-    local m={name=name,db={}}
+local function client(name,db)
+    local m={name=name,db=db or {}}
     for _,module in ipairs({"TransportCatalog","Transit","TransitComm","TransitPins"}) do
         assert(loadfile(MAPS_PATH..module..".lua"))("PatchToolsMaps",m)
     end
@@ -33,7 +34,10 @@ local function client(name)
     peers[#peers+1]=m
     return m
 end
-local a,b=client("TesterA"),client("TesterB")
+local a=client("TesterA")
+build="124"
+local b=client("TesterB")
+assert(a.Transit.scope=="forever:TestRealm" and a.Transit.scope==b.Transit.scope)
 active=a
 local t=a.Transit
 for id,route in pairs(t.routes) do
@@ -85,6 +89,21 @@ local old=t.clocks[241].t
 t:Sample(t:Now(),120,300,0); t:Sample(t:Now()+.5,-1000,-3800,1)
 assert(t.clocks[241].t==old)
 print("PASS transport geometry, two rail clocks, ship/zeppelin crossings, peer broadcast, late join, opt-out and expiry")
+
+local clock={t=server+now,phase=10,period=143.333,lane=4,own=true}
+local saved={["forever:123:TestRealm"]={[1]=clock},["era:123:TestRealm"]={[2]=clock},
+    ["forever:123:OtherRealm"]={[2]=clock}}
+local upgraded=client("Upgrade",{transportClocks=saved}).Transit
+assert(upgraded.clocks[1] and not upgraded.clocks[2])
+assert(not saved["forever:123:TestRealm"] and saved["era:123:TestRealm"] and saved["forever:123:OtherRealm"])
+local packet="|D|2|"..clock.t.."|20|143.333|-45"
+for _,scope in ipairs({"era:123:TestRealm","forever:OtherRealm"}) do
+    upgraded:Receive("PTMTransit1",scope..packet,"GUILD","Legacy")
+    assert(not upgraded.clocks[2])
+end
+upgraded:Receive("PTMTransit1","forever:123:TestRealm"..packet,"GUILD","Legacy")
+assert(upgraded.clocks[2])
+print("PASS cross-build sync and migration, isolated by flavor and realm")
 
 -- Native world projection for stops/moving pins, followed by the tram interior.
 local canvas={GetFrameLevel=function() return 20 end,GetScale=function() return 1 end}

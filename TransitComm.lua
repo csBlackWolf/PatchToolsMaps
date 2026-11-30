@@ -8,6 +8,12 @@ local function channelNumber()
     return type(n)=="number" and n>0 and tostring(n) or nil
 end
 
+-- Alpha .25 used flavor:build:realm in both saved data and messages.
+local function stableScope(scope)
+    if type(scope)~="string" then return end
+    return (scope:gsub("^([^:]+):%d+:([^:]+)$","%1:%2"))
+end
+
 function T:Now()
     return GetTime()+self.epoch
 end
@@ -44,7 +50,7 @@ end
 function T:Receive(prefix,msg,dist,sender)
     if prefix~=PREFIX or not allowed[dist] or Maps.db.transportSync==false or type(msg)~="string" or #msg>240 then return end
     local scope,body=msg:match("^([^|]+)|(.+)$")
-    if scope~=self.scope or not sender or sender==self.me or sender==self.fullName then return end
+    if stableScope(scope)~=self.scope or not sender or sender==self.me or sender==self.fullName then return end
     if body=="Q" and dist~="WHISPER" then
         if GetTime()<(self.replyAfter[dist] or 0) then return end
         self.replyAfter[dist]=GetTime()+30
@@ -112,16 +118,21 @@ function Maps:InstallTransit()
     if T.driver or not GetServerTime then return end
     local flavor=PatchTools.isForever and "forever" or "era"
     local realm=GetNormalizedRealmName() or GetRealmName()
-    T.scope=flavor..":"..tostring(select(2,GetBuildInfo()))..":"..realm
+    T.scope=flavor..":"..realm
     T.epoch=GetServerTime()-GetTime()
     T.routes=self.transportCatalog[flavor]
     T.clocks={}
     if type(self.db.transportClocks)~="table" then self.db.transportClocks={} end
-    local saved=self.db.transportClocks[T.scope]
-    if type(saved)=="table" then
-        for id in pairs(T.routes) do
-            local c=saved[id]
-            if type(c)=="table" then T:Accept(id,c.t,c.phase,c.period,c.lane,T:Now(),c.own==true) end
+    local now=T:Now()
+    for scope,saved in pairs(self.db.transportClocks) do
+        if stableScope(scope)==T.scope then
+            if type(saved)=="table" then
+                for id in pairs(T.routes) do
+                    local c=saved[id]
+                    if type(c)=="table" then T:Accept(id,c.t,c.phase,c.period,c.lane,now,c.own==true) end
+                end
+            end
+            if scope~=T.scope then self.db.transportClocks[scope]=nil end
         end
     end
     self.db.transportClocks[T.scope]=T.clocks

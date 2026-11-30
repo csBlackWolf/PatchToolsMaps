@@ -1,10 +1,10 @@
 # Terrain view prototype
 
-The current alpha for Classic Era and Forever is `0.4.0-terrain.25`.
+The current alpha for Classic Era and Forever is `0.4.0-terrain.26`.
 With PatchTools installed, open the world map and hover a transport stop.
 Ride a ship, zeppelin or tram through a route checkpoint, then compare the
 arrival estimate with a second client running the same alpha on the same realm
-and client build. Use `/ptmaps transport` to see how many routes have recent
+and game flavor. Use `/ptmaps transport` to see how many routes have recent
 observations. The Detailed map options control transport pins and time sharing.
 
 Open a supported map and click the map icon in the header, or enter

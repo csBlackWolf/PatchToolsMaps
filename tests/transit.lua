@@ -124,7 +124,7 @@ CreateFrame=function(_,_,parent)
     return {parent=parent,SetScript=function(f,k,v) f[k]=v end,
         GetParent=function(f) return f.parent end,SetParent=function(f,v) f.parent=v end,
         CreateTexture=function() return {SetAllPoints=noop,SetTexture=noop,SetTexCoord=noop} end,
-        SetFrameLevel=noop,SetSize=noop,ClearAllPoints=noop,SetPoint=noop,
+        SetFrameLevel=noop,SetSize=noop,ClearAllPoints=noop,SetPoint=function(f,_,_,_,x,y) f.x,f.y=x,y end,
         Show=function(f) f.shown=true end,Hide=function(f) f.shown=false end}
 end
 now=now-1802
@@ -137,3 +137,28 @@ a.placeView={IsShown=function() return true end,placeID="tram",canvas=canvas,
 t:Draw();assert(t.pins["1/0"].shown and not t.pins["241/2"].shown)
 a.db.transportPins=false;t:Draw();assert(not t.pins["1/0"].shown)
 print("PASS transport world pins, dock tooltip, interior tram pins and map setting")
+
+-- A fresh install must show both Auberdine docks in the native map frame,
+-- even when the map API has no projection for those world coordinates.
+a.db.transportPins=true
+a.placeView=nil
+function a:UseCustomFrame() return false end
+function a.map:GetMapID() return 1439 end
+assert(loadfile(MAPS_PATH.."TerrainCatalog.lua"))("PatchToolsMaps",a)
+t.clocks={}
+t:Draw()
+for _,key in ipairs({"293/2","11167/3"}) do
+    local pin=assert(t.pins[key],key)
+    assert(pin.shown and pin.x>0 and pin.x<1000 and pin.y<0 and pin.y>-660,key)
+end
+assert(not t.pins["293/0"] or not t.pins["293/0"].shown)
+local route=t.routes[293]
+local stop=route.stops[2]
+assert(t:Accept(293,t:Now(),stop[1],route.period,0,t:Now(),true))
+C_Map.GetMapPosFromWorldPos=function(world,vec,id)
+    if world==1 and id==1439 then return id,CreateVector2D(.33,.4) end
+end
+t:Draw()
+local boat=t.pins["293/0"]
+assert(boat.shown and boat.x==330 and boat.y==-264)
+print("PASS visible Auberdine docks before calibration and vehicle within native map bounds")

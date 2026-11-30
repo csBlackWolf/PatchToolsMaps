@@ -77,7 +77,7 @@ end
 
 function T:Draw()
     local map=Maps.map
-    local visible=Maps.db.transportPins~=false and map and map:IsShown() and Maps:UseCustomFrame()
+    local visible=Maps.db.transportPins~=false and map and map:IsShown()
     local view=visible and Maps.placeView
     local special=view and view:IsShown()
     if not visible or (special and view.placeID~="tram") then
@@ -85,7 +85,7 @@ function T:Draw()
         return
     end
     local mapID=map:GetMapID()
-    local layers=not special and C_Map.GetMapArtLayers(mapID)
+    local layers=mapID and not special and C_Map.GetMapArtLayers(mapID)
     local layer=layers and layers[Maps:GetReadyLayerIndex() or 1]
     local canvas=special and view.canvas or map:GetCanvas()
     local scale=special and view.canvas:GetScale() or map.ScrollContainer:GetCanvasScale()
@@ -104,7 +104,7 @@ function T:Draw()
         if p.transitCanvas~=canvas or p.transitX~=px or p.transitY~=py then
             p.transitCanvas,p.transitX,p.transitY=canvas,px,py
             p:ClearAllPoints()
-            p:SetPoint("CENTER",canvas,"TOPLEFT",px,-py)
+            p:SetPoint("CENTER",canvas,"TOPLEFT",px,py)
         end
         p:Show()
         if GameTooltip:IsOwned(p) then p:GetScript("OnEnter")(p) end
@@ -135,6 +135,15 @@ function T:Draw()
                 local loc=self.dockLocations[key]
                 if not loc or (not loc.x and now>=loc.retry) then
                     local x,y=project(mapID,pos[2],pos[3],pos[4])
+                    if not x and mapID==route.zones[i] then
+                        local flavor=PatchTools.isForever and "forever" or "era"
+                        local region=Maps.terrainCatalog[flavor].maps[mapID]
+                        if region then
+                            local b=region.bounds
+                            x=(b.west-pos[4])/(b.west-b.east)
+                            y=(b.north-pos[3])/(b.north-b.south)
+                        end
+                    end
                     loc={x=x,y=y,retry=now+3}
                     self.dockLocations[key]=loc
                 end

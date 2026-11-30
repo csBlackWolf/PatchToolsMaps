@@ -1,6 +1,6 @@
 local _, Maps = ...
 _G.PatchToolsMaps = Maps
-Maps.version = "0.4.0-terrain.27"
+Maps.version = "0.4.0-terrain.28"
 local en = {
     TRANSIT_PINS="Show transport stops and vehicles",
     TRANSIT_SYNC="Share transport times with other PatchToolsMaps users",

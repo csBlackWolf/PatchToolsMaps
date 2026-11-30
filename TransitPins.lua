@@ -90,17 +90,22 @@ function T:Draw()
     local canvas=special and view.canvas or map:GetCanvas()
     local scale=special and view.canvas:GetScale() or map.ScrollContainer:GetCanvasScale()
     self.drawPass=(self.drawPass or 0)+1
+    local stopLevel=canvas:GetFrameLevel()+80
+    local terrain=Maps.terrainFrame
+    if not special and terrain and terrain:IsShown() then
+        stopLevel=math.max(stopLevel,terrain:GetFrameLevel()+1)
+    end
     local function draw(id,index,x,y,w,h,size)
         if not x or x<0 or x>1 or y<0 or y>1 or not scale or scale<=0 then return end
         local p=self:Pin(id.."/"..(index or 0),id,index,canvas)
         p.pass=self.drawPass
         local px,py=x*w,-y*h
-        local level=canvas:GetFrameLevel()+(index and 80 or 82)
+        local level=index and stopLevel or stopLevel+2
         if p.transitSize~=size/scale then
             p.transitSize=size/scale
             p:SetSize(p.transitSize,p.transitSize)
         end
-        if p.transitLevel~=level then p.transitLevel=level; p:SetFrameLevel(level) end
+        if p:GetFrameLevel()~=level then p:SetFrameLevel(level) end
         if p.transitCanvas~=canvas or p.transitX~=px or p.transitY~=py then
             p.transitCanvas,p.transitX,p.transitY=canvas,px,py
             p:ClearAllPoints()

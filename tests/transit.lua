@@ -1,0 +1,120 @@
+local now,server=100,1700000000
+function GetTime() return now end
+function GetServerTime() return server+now end
+function GetNormalizedRealmName() return "TestRealm" end
+function GetBuildInfo() return "test","123" end
+function GetChannelName() return 7 end
+function LeaveChannelByName() end
+function IsInGuild() return false end
+function IsInGroup() return false end
+local active,peers={},{}
+function UnitName() return active.name end
+function CreateFrame()
+    return {SetScript=function(f,key,fn) f[key]=fn end,RegisterEvent=function() end}
+end
+C_ChatInfo={RegisterAddonMessagePrefix=function() return true end}
+function C_ChatInfo.SendAddonMessage(prefix,text,dist,target)
+    local sender=active
+    for _,other in ipairs(peers) do
+        if other~=sender and (dist~="WHISPER" or target==other.name) then
+            active=other
+            other.Transit:Receive(prefix,text,dist,sender.name)
+        end
+    end
+    active=sender
+end
+PatchTools={isForever=true}
+local function client(name)
+    local m={name=name,db={}}
+    for _,module in ipairs({"TransportCatalog","Transit","TransitComm","TransitPins"}) do
+        assert(loadfile(MAPS_PATH..module..".lua"))("PatchToolsMaps",m)
+    end
+    active=m; m:InstallTransit()
+    peers[#peers+1]=m
+    return m
+end
+local a,b=client("TesterA"),client("TesterB")
+active=a
+local t=a.Transit
+for id,route in pairs(t.routes) do
+    assert(#route.stops>=2 and #route.gates>0)
+    local last=-1
+    for _,p in ipairs(route.points) do assert(p[1]>=last); last=p[1] end
+    assert(math.abs(last-route.period)<.01)
+    assert(not t:Phase(id,t:Now()))
+end
+local function crossing(id)
+    local route=t.routes[id]
+    for _,g in ipairs(t.gates[route.points[1][2]]) do
+        if g.id==id then
+            t.prev=nil
+            local x=g.x
+            if id==2 then x=-45 end
+            t:Sample(t:Now()-.5,x-8*g.dx,g.y-8*g.dy,route.points[1][2])
+            t:Sample(t:Now(),x+8*g.dx,g.y+8*g.dy,route.points[1][2])
+            if t.clocks[id] then return end
+        end
+    end
+    error("unrecognized route "..id)
+end
+for _,id in ipairs({1,2,241,285}) do
+    crossing(id)
+    assert(b.Transit.clocks[id] and not b.Transit.clocks[id].own)
+    local phase=t:Phase(id,t:Now())
+    assert(math.abs(phase-b.Transit:Phase(id,t:Now()))<.03)
+    assert(t:Position(id,phase))
+end
+local stop=t.routes[241].stops[1]
+assert(t:Wait(241,stop,t:Now())>=0)
+-- A fresh observer catches up without riding. Disabled sync ignores packets.
+local c=client("TesterC"); active=c
+c.Transit:Broadcast("Q")
+now=now+6;active=a
+for _=1,10 do t:NetworkTick() end
+assert(c.Transit.clocks[1])
+c:SetTransportSync(false)
+local prev=c.Transit.clocks[1].t
+c.Transit:Receive("PTMTransit1",t.scope.."|D|1|"..(prev+3).."|10|143.333|4","GUILD","TesterA")
+assert(c.Transit.clocks[1].t==prev)
+assert(not t:Accept(888,t:Now(),0,1,0,t:Now(),false))
+assert(not t:Accept(1,t:Now(),0,0/0,0,t:Now(),false))
+now=now+1802; assert(not t:Phase(1,t:Now()))
+-- A skipped world/teleport alone never calibrates a ride.
+a.Transit.prev=nil
+local old=t.clocks[241].t
+t:Sample(t:Now(),120,300,0); t:Sample(t:Now()+.5,-1000,-3800,1)
+assert(t.clocks[241].t==old)
+print("PASS transport geometry, two rail clocks, ship/zeppelin crossings, peer broadcast, late join, opt-out and expiry")
+
+-- Native world projection for stops/moving pins, followed by the tram interior.
+local canvas={GetFrameLevel=function() return 20 end,GetScale=function() return 1 end}
+a.map={IsShown=function() return true end, GetMapID=function() return 1415 end,
+    GetCanvas=function() return canvas end,ScrollContainer={GetCanvasScale=function() return 1 end}}
+function a:UseCustomFrame() return true end
+function a:GetReadyLayerIndex() return 1 end
+function a:ApplyEntranceIcon() end
+function a:T(k,...) return k end
+CreateVector2D=function(x,y) return {GetXY=function() return x,y end} end
+C_Map={GetMapArtLayers=function() return {{layerWidth=1000,layerHeight=660}} end,
+    GetMapPosFromWorldPos=function(world,vec,id)
+        if world==0 and id==1415 then return id,CreateVector2D(.5,.4) end
+    end,GetMapInfo=function() return {name="Test stop"} end}
+local noop=function() end
+GameTooltip={IsOwned=function() return false end,SetOwner=noop,SetText=noop,AddLine=noop,Show=noop}
+CreateFrame=function(_,_,parent)
+    return {parent=parent,SetScript=function(f,k,v) f[k]=v end,
+        GetParent=function(f) return f.parent end,SetParent=function(f,v) f.parent=v end,
+        CreateTexture=function() return {SetAllPoints=noop,SetTexture=noop,SetTexCoord=noop} end,
+        SetFrameLevel=noop,SetSize=noop,ClearAllPoints=noop,SetPoint=noop,
+        Show=function(f) f.shown=true end,Hide=function(f) f.shown=false end}
+end
+now=now-1802
+a.db.tramTimerTest=true
+t:Draw()
+assert(t.pins["1/0"].shown and t.pins["241/2"].shown)
+t.pins["241/2"]:OnEnter()
+a.placeView={IsShown=function() return true end,placeID="tram",canvas=canvas,
+    data={bounds={west=100,east=-100,south=-3000,north=100}}}
+t:Draw();assert(t.pins["1/0"].shown and not t.pins["241/2"].shown)
+a.db.transportPins=false;t:Draw();assert(not t.pins["1/0"].shown)
+print("PASS transport world pins, dock tooltip, interior tram pins and map setting")

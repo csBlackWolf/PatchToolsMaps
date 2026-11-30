@@ -1,6 +1,7 @@
 local addon, Maps = ...
 local events=CreateFrame("Frame")
-for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","MAP_EXPLORATION_UPDATED","DISPLAY_SIZE_CHANGED","CVAR_UPDATE"}) do
+for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","MAP_EXPLORATION_UPDATED","DISPLAY_SIZE_CHANGED","CVAR_UPDATE",
+    "ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
     events:RegisterEvent(event)
 end
 function Maps:Refresh(rebuildZoom)
@@ -49,6 +50,7 @@ end
 function Maps:Attach()
     if self.map or (InCombatLockdown and InCombatLockdown()) or not WorldMapFrame or not WorldMapFrame.GetCanvas then return end
     self.map=WorldMapFrame
+    self:InstallZoneFollow()
     if PatchTools then
         PatchTools.diagnosticProviders=PatchTools.diagnosticProviders or {}
         PatchTools.diagnosticProviders.PatchToolsMaps=function() return self:BuildZoomStatus() end
@@ -58,6 +60,8 @@ function Maps:Attach()
     self:InstallCustomFrame(self.map)
     self:CaptureScrollSecurity("after custom frame setup")
     self:InstallWindow(self.map)
+    if self.InstallTerrainPrototype then self:InstallTerrainPrototype() end
+    if self.InstallPlaces then self:InstallPlaces() end
     self:CaptureScrollSecurity("after window setup")
     local function Reveal() self:ClearExtraZoom(); self:RefreshReveal() end
     for _,method in ipairs({"OnMapChanged","OnCanvasSizeChanged"}) do
@@ -95,7 +99,7 @@ function Maps:Initialize()
     end
     self.windowDB=PatchToolsMapsCharacterDB
     if type(self.windowDB.scale)~="number" then self.windowDB.scale=1 end
-    for key,value in pairs({movable=true,resizable=true,extendedZoom=true,mode="mist"}) do
+    for key,value in pairs({movable=true,resizable=true,extendedZoom=true,followPlayerZone=true,mode="mist"}) do
         if type(self.db[key])~=type(value) then self.db[key]=value end
     end
     -- Earlier versions forced Forever to native chrome without offering a
@@ -127,15 +131,24 @@ function Maps:Initialize()
                 else PT:Print(PT.locale=="deDE" and "Für den Diagnosebericht bitte PatchTools aktualisieren." or "Update PatchTools to use the diagnostic report.") end
             elseif (message or ""):lower():match("^%s*taint%s*$") then
                 self:ToggleScrollSecurity()
+            elseif (message or ""):lower():match("^%s*transport") then
+                self:TransportCommand((message or ""):lower():match("^%s*transport%s*(.-)%s*$"))
+            elseif (message or ""):lower():match("^%s*tram[%s]*") then
+                self:TramRecordingCommand((message or ""):lower():match("^%s*tram%s*(.-)%s*$") or "help")
             elseif (message or ""):lower():match("^%s*status%s*$") then
                 self:PrintZoomStatus()
             elseif (message or ""):lower():match("^%s*trace%s*$") then
                 self:PrintScrollSecurityOrigin()
+            elseif (message or ""):lower():match("^%s*terrain%s*$") then
+                self:ToggleTerrainPrototype()
             elseif (message or ""):lower():match("^%s*reset%s*$") then
                 self:ResetMap()
                 PT:Print(self:T(InCombatLockdown and InCombatLockdown() and "RESET_PENDING" or "RESET_DONE"))
             else PT:OpenOptions(); PT:SelectOptionsPage("maps") end
         end
+        self:InstallTransit()
+        self:InstallTramTimer()
+        self:InstallTramRecorder()
         self:Attach()
     end
 end
@@ -157,7 +170,10 @@ events:SetScript("OnEvent",function(_,event,name)
             if type(name)=="string" and name:lower():gsub("_","")=="worldmapopacity" then
                 Maps:ApplyMapOpacity(); Maps:UpdateOptions(); Maps:UpdateOpacityPopup()
             end
-        elseif event=="PLAYER_REGEN_ENABLED" or event=="DISPLAY_SIZE_CHANGED" then Maps:Refresh()
+        elseif event=="PLAYER_REGEN_ENABLED" then Maps:Refresh(); Maps:FlushZoneFollow(); Maps:FlushTramDestination()
+        elseif event=="ZONE_CHANGED" or event=="ZONE_CHANGED_INDOORS" or event=="ZONE_CHANGED_NEW_AREA" or event=="PLAYER_ENTERING_WORLD" then
+            Maps:PlayerZoneChanged()
+        elseif event=="DISPLAY_SIZE_CHANGED" then Maps:Refresh()
         elseif event=="MAP_EXPLORATION_UPDATED" then Maps:RefreshReveal() end
     end
 end)

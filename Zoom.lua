@@ -234,6 +234,7 @@ function Maps:BuildZoomStatus()
     Add("Wheel events="..tostring(diagnostic.calls or 0).."; result="..tostring(diagnostic.reason)
         .."; delta="..tostring(diagnostic.delta).."; target="..tostring(diagnostic.target)
         .."; after="..tostring(diagnostic.after))
+    if self.BuildPlaceStatus then Add(self:BuildPlaceStatus()) end
     lines[#lines+1]=self:BuildScrollSecurityOrigin()
     return table.concat(lines,"\n")
 end

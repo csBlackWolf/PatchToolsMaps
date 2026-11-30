@@ -16,6 +16,7 @@ ignore:
   - tests
   - tools
   - RESEARCH.md
+  - TERRAIN-PROTOTYPE.md
   - CATALOG-MANIFEST.json
   - CATALOG-MANIFEST-ERA.json
   - CATALOG-MANIFEST-ERA-70576.json

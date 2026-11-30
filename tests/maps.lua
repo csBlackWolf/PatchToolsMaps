@@ -10,6 +10,7 @@ local function OpenDropdown(frame)
 end
 local frames={}
 unpack=table.unpack or unpack
+function GetTime() return 100 end
 local combat=false
 local secureHardwareClick=false
 local escapeTarget
@@ -67,6 +68,11 @@ local function Widget(parent)
         return false
     end
     function methods:GetAlpha() return rawget(self,"alpha") or 1 end
+    function methods:SetClipsChildren(value) self.clipsChildren=value end
+    function methods:SetVertexOffset(index,x,y)
+        assert(index>=1 and index<=4,'texture vertex indices are one-based')
+        self.vertexOffsets=rawget(self,'vertexOffsets') or {}; self.vertexOffsets[index]={x,y}
+    end
     function methods:IsMouseOver() return false end
     function methods:IsMouseEnabled() return rawget(self,"mouse")==true end
     function methods:EnableMouse(value) self.mouse=value end
@@ -98,6 +104,8 @@ local function Widget(parent)
     function methods:IsObjectType(kind) return rawget(self,"objectType")==kind end
     function methods:GetTexture() return rawget(self,"texture") end
     function methods:GetScale() return self.scale end
+    function methods:SetRotation(value) self.rotation=value end
+    function methods:SetAtlas(value) self.atlas=value end
     function methods:SetScale(s) self.scale=s end
     function methods:SetClampedToScreen(v) self.clamped=v end
     function methods:EnableMouseWheel(v) self.wheelEnabled=v end
@@ -258,7 +266,7 @@ PT:SelectOptionsPage('general')
 assert(PT:SelectOptionsPage('missing')==false and PT.optionPages.general:IsShown())
 PatchToolsMapsDB={customFrame=false,foreverFrameAvailable=true,scale=1,x=.2,y=.8}
 local Maps={}
-for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','Core.lua'}) do
+for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','InstanceCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','Core.lua'}) do
     assert(loadfile(MAPS_PATH..name))('PatchToolsMaps',Maps)
 end
 Event('ADDON_LOADED','PatchToolsMaps')
@@ -1831,6 +1839,49 @@ if not era then
     combat=false
     Maps.pinInputEvents.scripts.OnEvent(nil,'PLAYER_REGEN_ENABLED')
     assert(inputs==4 and Maps.pinInputGuard:PendingCount()==0)
+    -- Questie/HBD retains its high-water marker count after icons are hidden.
+    -- Dirtying each marker must not rescan that entire inactive pool.
+    local visits=0
+    local cached={}
+    for i=1,2000 do cached[i]={CheckMouseButtonPassthrough=NativeInput,GetMap=pin.GetMap} end
+    local function CachedPins()
+        local i=0
+        return function() i=i+1; if cached[i] then visits=visits+1; return cached[i] end end
+    end
+    local largePool={EnumerateInactive=CachedPins,resetFunc=function() end}
+    map.pinPools.questie=largePool
+    scroll:MarkCanvasDirty()
+    assert(visits==2000,'discovering a pool guards existing cached markers once')
+    for i=1,2000 do scroll:MarkCanvasDirty() end
+    assert(visits==2000,'hidden Questie markers must not be rescanned for every dirty pin')
+    local nextPin={CheckMouseButtonPassthrough=NativeInput,GetMap=pin.GetMap}
+    combat=true
+    largePool:resetFunc(nextPin,true)
+    nextPin:CheckMouseButtonPassthrough('RightButton')
+    assert(inputs==4 and Maps.pinInputGuard:PendingCount()==1,
+        'a fresh legacy-pool object is guarded before first acquisition in combat')
+    combat=false; Maps.pinInputEvents.scripts.OnEvent(nil,'PLAYER_REGEN_ENABLED')
+    assert(inputs==5)
+    local modern={AddObject=function() end,EnumerateInactive=CachedPins}
+    map.pinPools.modern=modern; scroll:MarkCanvasDirty()
+    local baseline=visits
+    local newer={CheckMouseButtonPassthrough=NativeInput,GetMap=pin.GetMap}
+    combat=true; modern:AddObject(newer); newer:CheckMouseButtonPassthrough('RightButton')
+    assert(inputs==5 and Maps.pinInputGuard:PendingCount()==1)
+    for i=1,100 do scroll:MarkCanvasDirty() end
+    assert(visits==baseline,'modern pools also avoid repeated cached marker scans')
+    combat=false; Maps.pinInputEvents.scripts.OnEvent(nil,'PLAYER_REGEN_ENABLED')
+    assert(inputs==6)
+    -- A foreign addon can replace a pool callback after installation.
+    largePool.resetFunc=function() end
+    scroll:MarkCanvasDirty()
+    local replacement={CheckMouseButtonPassthrough=NativeInput,GetMap=pin.GetMap}
+    combat=true; largePool:resetFunc(replacement,true); replacement:CheckMouseButtonPassthrough('RightButton')
+    assert(inputs==6 and Maps.pinInputGuard:PendingCount()==1)
+    combat=false; Maps.pinInputEvents.scripts.OnEvent(nil,'PLAYER_REGEN_ENABLED')
+    assert(inputs==7)
+    map.pinPools.questie=nil; map.pinPools.modern=nil
+    print('PASS: cached Questie-style pools stay linear while first combat acquisitions remain guarded.')
     Maps:UpdateOptions()
     assert(Maps.optionsUI.checks.extendedZoom.checked==true)
     scroll.overview=nil
@@ -1874,4 +1925,380 @@ if not era then
     assert(not Maps:CanChangeWindow(),'actual protected frames still block layout changes')
     combat=false; map.protected=nil
     print('PASS: Forever sidebar toggles and resizing stay coherent through combat and saved-scale restoration.')
+end
+
+-- Terrain is an optional image layer, never a new navigation/input handler.
+do
+    combat=false; map.protected=nil; scroll.protected=nil
+    Maps.db.customFrame=true; map.maximized=false
+    local getMapID=map.GetMapID
+    map.GetMapID=function() return 1453 end
+    local oldLevels,oldScale=scroll.zoomLevels,scroll.currentScale
+    local oldManager=map.GetPinFrameLevelsManager
+    local explorationLevel=25
+    map.GetPinFrameLevelsManager=function() return {
+        GetValidFrameLevel=function(_,kind)
+            assert(kind=='PIN_FRAME_LEVEL_MAP_EXPLORATION'); return explorationLevel
+        end,
+    } end
+    scroll.zoomLevels={{scale=1,layerIndex=1},{scale=2.14,layerIndex=1}}
+    scroll.currentScale=1
+    local tooltipText=Maps.mapActions["PatchToolsMaps.terrain"].options.tooltip()
+    assert(tooltipText:match("^[^\n]+")==(GetLocale()=="deDE" and "Geländeansicht" or "Terrain view"))
+    assert(Maps.db.terrainPrototype~=true,'prototype must be opt-in')
+    Maps:RefreshTerrain(); assert(not Maps.terrainFrame:IsShown())
+    Maps.db.terrainPrototype=true
+    Maps:RefreshTerrain(); assert(not Maps.terrainFrame:IsShown())
+    scroll.currentScale=2.14
+    Maps:RefreshTerrain(); assert(not Maps.terrainFrame:IsShown(),'native maximum keeps all parchment labels')
+    scroll.currentScale=2.14*1.25
+    Maps:RefreshTerrain(); assert(Maps.terrainFrame:IsShown())
+    assert(math.abs(Maps.terrainFrame:GetAlpha()-.5)<.000001,'fade gradually above native maximum')
+    scroll.currentScale=2.14*1.5
+    Maps:RefreshTerrain(); assert(Maps.terrainFrame:GetAlpha()==1)
+    assert(Maps.terrainFrame:GetFrameLevel()==26,'terrain must be above explored parchment pins')
+    assert(#Maps.terrainTextures>0 and #Maps.terrainTextures<=30)
+    local expected=Maps.terrainCatalog[era and 'era' or 'forever'].maps[1453]
+    assert(Maps:TerrainAvailable()==expected)
+    for _,texture in ipairs(Maps.terrainTextures) do
+        assert(texture.texture>0)
+        assert(texture:GetWidth()>0 and texture:GetHeight()>0)
+    end
+    local count=#Maps.terrainTextures
+    Maps:RefreshTerrain(); assert(#Maps.terrainTextures==count,'reuse pooled textures')
+    combat=true; Maps:RefreshTerrain(); assert(Maps.terrainFrame:IsShown())
+    assert(scroll.currentScale==2.14*1.5 and #scroll.zoomLevels==2,'terrain must not write zoom state')
+    combat=false
+    explorationLevel=40
+    Maps:SetTerrainMode('always'); scroll.currentScale=1; Maps:RefreshTerrain()
+    assert(Maps.terrainFrame:IsShown() and Maps.terrainFrame:GetAlpha()==1,'always mode works at fit zoom')
+    Maps:SetTerrainMode('off'); Maps:RefreshTerrain()
+    assert(not Maps.terrainFrame:IsShown(),'off hides the detail layer')
+    Maps:SetTerrainMode('zoom'); Maps.db.terrainStart=1.5
+    scroll.currentScale=2.14*1.5; Maps:RefreshTerrain(); assert(not Maps.terrainFrame:IsShown())
+    scroll.currentScale=2.14*1.75; Maps:RefreshTerrain(); assert(math.abs(Maps.terrainFrame:GetAlpha()-.5)<.000001)
+    local ui=Maps.optionsUI
+    ui.detailTab.scripts.OnClick(); assert(ui.detail:IsShown() and not ui.general:IsShown())
+    local entries=OpenDropdown(ui.terrain); assert(#entries==3)
+    entries[3].func(); assert(Maps:GetTerrainMode()=='always')
+    entries[1].func(); assert(Maps:GetTerrainMode()=='off')
+    entries[2].func(); assert(Maps:GetTerrainMode()=='zoom')
+    ui.terrainStart.scripts.OnValueChanged(ui.terrainStart,125)
+    assert(Maps.db.terrainStart==1.25,'threshold control persists its selected percentage')
+    ui.generalTab.scripts.OnClick(); assert(ui.general:IsShown() and not ui.detail:IsShown())
+    Maps.db.terrainStart=nil; Maps.db.terrainMode=nil; scroll.currentScale=2.14*1.5
+    local catalog=Maps.terrainCatalog[era and 'era' or 'forever'].maps
+    assert(catalog[1455].interior and catalog[1458].interior,'interior cities use WMO maps in both clients')
+    local mapCount=0
+    for id,data in pairs(catalog) do
+        mapCount=mapCount+1
+        local plan=Maps.TerrainGeometry.Plan(data.tiles,data.bounds,1002,668)
+        assert(#plan>0,'every supported map needs visible terrain tiles')
+        local seen={}
+        for _,tile in ipairs(plan) do
+            assert(not seen[tile.id],'no duplicate terrain tile'); seen[tile.id]=true
+            assert(tile.quad or (tile.x>=-.00001 and tile.y>=-.00001 and tile.x+tile.width<=1002.00001
+                and tile.y+tile.height<=668.00001),'tiles stay clipped inside map boundaries')
+        end
+        map.GetMapID=function() return id end
+        Maps:RefreshTerrain()
+        assert(Maps.terrainBackground:IsShown()==(data.interior==true))
+        assert(Maps.terrainFrame.clipsChildren,'rotated interior tiles must be clipped at the map boundary')
+        local activeTexture=Maps.terrainTextures[1]
+        assert(activeTexture.vertexOffsets and #activeTexture.vertexOffsets==4)
+        if not data.interior then
+            for _,offset in ipairs(activeTexture.vertexOffsets) do
+                assert(offset[1]==0 and offset[2]==0,'switching outside must clear the previous interior rotation')
+            end
+        end
+        assert(Maps.terrainFrame:IsShown() and Maps:TerrainAvailable().tiles[1], 'additional test zones have terrain')
+        assert(Maps.terrainFrame:GetFrameLevel()==41,'follow native exploration level after map changes')
+        assert(Maps.terrainLayoutKey:find(tostring(Maps:TerrainAvailable()),1,true),'rebuild geometry when changing zones')
+    end
+    assert(mapCount>=40 and catalog[1454] and catalog[1457] and catalog[1439],'both continents and capitals are covered')
+    assert((catalog[2521]~=nil)==not era and (catalog[2665]~=nil)==not era,'Zephras terrain is Forever-specific')
+    for _,id in ipairs({2482,2524,2548,2652}) do
+        assert((catalog[id]~=nil)==not era,'all additional Forever zones need their own terrain coverage: '..id)
+    end
+    map.GetMapID=function() return 947 end
+    Maps:RefreshTerrain(); assert(not Maps.terrainFrame:IsShown(),'unsupported world map stays native')
+    map.GetMapID=function() return 1453 end
+    Maps.db.terrainPrototype=false
+    Maps:RefreshTerrain(); assert(not Maps.terrainFrame:IsShown())
+    scroll.zoomLevels,scroll.currentScale=oldLevels,oldScale
+    map.GetMapID=getMapID
+    map.GetPinFrameLevelsManager=oldManager
+    print('PASS: opt-in terrain across mainland maps, per-client bounds, gradual fade above native maximum and native input isolation.')
+end
+
+do
+    local getMapID,setMapID,unitPosition=map.GetMapID,map.SetMapID,UnitPosition
+    local mouseDown,facing,tooltip=IsMouseButtonDown,GetPlayerFacing,GameTooltip
+    IsMouseButtonDown=function() return true end
+    GetPlayerFacing=function() return math.pi/2 end
+    GameTooltip={SetOwner=function() end,Show=function() end,Hide=function() end,
+        SetText=function(_,text,r,g,b,alpha,wrap)
+            assert(type(alpha)=='number' and alpha==1 and wrap==true,'tooltip alpha and wrap must occupy separate arguments')
+        end}
+    map.GetMapID=function() return 1455 end
+    map.SetMapID=function() error('place browsing must not alter native map IDs') end
+    map.maximized=false; Maps.db.customFrame=true; map:Show()
+    local nativeScale=scroll.currentScale
+    Maps:UpdatePlaceAnchor()
+    assert(Maps.placeAnchor:IsShown(),'lower Ironforge entrance is available on the city map')
+    assert(rawget(Maps.placeAnchor,'label')==nil,'the entrance has no permanent text label')
+    assert(Maps.placeAnchor.icon.atlas=='poi-door','the passage uses a native small door')
+    assert(era and not rawget(Maps.placeAnchor,'entranceBadge') or not era and Maps.placeAnchor.entranceBadge.atlas=='dungeon',
+        'only Forever marks a dungeon approach below Ironforge')
+    Maps.placeAnchor.scripts.OnEnter(); Maps.placeAnchor.scripts.OnLeave()
+    local entry=Maps.placeAnchor.points[1]
+    local layer=C_Map.GetMapArtLayers(1455)[1]
+    assert(math.abs(entry[4]-layer.layerWidth*.440)<.00001 and math.abs(entry[5]+layer.layerHeight*.519)<.00001)
+    Maps.placeAnchor.scripts.OnClick()
+    local view=Maps.placeView
+    view.viewport:SetSize(600,400)
+    assert(view:IsShown() and view.placeID=='oldIronforge' and not Maps.placeAnchor:IsShown())
+    local data=Maps:GetPlaces().oldIronforge
+    assert(data and #data.tiles>0)
+    local b=data.bounds
+    UnitPosition=function() return (b.north+b.south)/2,(b.west+b.east)/2,0,0 end
+    Maps:LayoutPlaceView(); assert(view.player:IsShown())
+    assert(view.dungeonEntrance:IsShown()==not era,'the confirmed Forever dungeon doorway is marked in the lower view only')
+    if not era then
+        assert(view.dungeonEntrance.icon.atlas=='dungeon' and not rawget(view.dungeonEntrance,'entranceBadge'),
+            'the actual dungeon portal uses the direct dungeon symbol')
+        view.dungeonEntrance.scripts.OnEnter(); view.dungeonEntrance.scripts.OnLeave()
+    end
+    assert(view.player.rotation==math.pi/2,'player arrow follows facing')
+    assert(math.abs(view.player:GetWidth()*view.canvas:GetScale()-32)<.00001,'arrow keeps a readable size at fit zoom')
+    assert(Maps:BuildPlaceStatus():find('; world=0',1,true))
+    view.scripts.OnMouseWheel(nil,1); assert(view.zoom==1.25 and scroll.currentScale==nativeScale)
+    local oldX,oldY=cursorX,cursorY
+    view.scripts.OnMouseDown(nil,'LeftButton'); cursorX=cursorX+20; cursorY=cursorY-10
+    view.scripts.OnUpdate(nil,.1); view.scripts.OnMouseUp()
+    assert(math.abs(view.panX)<=20.00001 and math.abs(view.panY)<=10.00001,'drag respects the visible image limits')
+    cursorX,cursorY=oldX,oldY
+    view.fit.scripts.OnClick(); assert(view.zoom==1 and view.panX==0 and view.panY==0)
+    for i=1,100 do view.scripts.OnMouseWheel(nil,1) end
+    assert(view.zoom==4,'the small Ironforge interior must have a bounded useful zoom')
+    view.panX,view.panY=1000000,-1000000; Maps:LayoutPlaceView()
+    assert(view.panX>0 and view.panX<=900 and view.panY<0 and view.panY>=-600,'panning stops at the actual image edges')
+    assert(math.abs(view.player:GetWidth()*view.canvas:GetScale()-32)<.00001,'arrow size stays readable at maximum zoom')
+    for i=1,100 do view.scripts.OnMouseWheel(nil,-1) end
+    assert(view.zoom==1 and math.abs(view.panX)<.00001 and math.abs(view.panY)<.00001,
+        'zooming out after a large drag must recover the centered whole map')
+    view.viewport.GetCenter=function() return 300,200 end
+    cursorX,cursorY=330,180
+    view.zoom=2; Maps:LayoutPlaceView()
+    local focusX=(30-view.panX)/view.canvas:GetScale()
+    local focusY=(-20-view.panY)/view.canvas:GetScale()
+    view.scripts.OnMouseWheel(nil,1)
+    assert(math.abs((30-view.panX)/view.canvas:GetScale()-focusX)<.00001
+        and math.abs((-20-view.panY)/view.canvas:GetScale()-focusY)<.00001,
+        'zoom preserves the map point under the cursor when away from the bounds')
+    view.viewport.GetCenter=nil; cursorX,cursorY=oldX,oldY
+    view.fit.scripts.OnClick()
+    view.scripts.OnMouseWheel(nil,1); view.scripts.OnMouseDown(nil,'LeftButton')
+    view.fit.scripts.OnClick(); assert(not rawget(view,'drag') and view.zoom==1 and view.panX==0 and view.panY==0,
+        'fit cancels an active drag instead of letting the next update undo it')
+    view.scripts.OnMouseDown(nil,'LeftButton'); IsMouseButtonDown=function() return false end
+    view.scripts.OnUpdate(nil,.1); assert(not rawget(view,'drag'),'releasing the mouse outside the view ends the drag')
+    IsMouseButtonDown=function() return true end
+    view.scripts.OnMouseDown(nil,'RightButton'); assert(not view:IsShown())
+    UIDROPDOWNMENU_MENU_VALUE="instances"
+    dropdownItems={}
+    Maps.placesDropdown.dropdownInitialize(Maps.placesDropdown,2)
+    assert(#dropdownItems==(era and 4 or 5))
+    for _,item in ipairs(dropdownItems) do
+        item.func()
+        assert(view:IsShown() and view.placeID==item.value)
+        local data=Maps:GetPlaces()[item.value]
+        local b=data.bounds
+        local n,w=(b.north+b.south)/2,(b.west+b.east)/2
+        if data.quarterTurn then n,w=w,-n end
+        UnitPosition=function() return n,w,0,item.value end
+        assert(Maps:GetPlayerPlaceID()==item.value)
+        Maps:LayoutPlaceView()
+        assert(view.player:IsShown())
+    end
+    Maps:ClosePlace()
+    UnitPosition=function() return 0,0,0,0 end
+    UIDROPDOWNMENU_MENU_VALUE=nil
+    map.GetMapID=function() return 1453 end
+    Maps:UpdatePlaceAnchor()
+    assert(Maps.stockadeEntrance:IsShown())
+    Maps.stockadeEntrance.scripts.OnClick()
+    assert(view.placeID==34 and view:IsShown())
+    Maps:ClosePlace()
+    map.GetMapID=function() return 1455 end
+    Maps:UpdatePlaceAnchor()
+    assert(not Maps.stockadeEntrance:IsShown())
+    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==3 and entries[3].hasArrow)
+    entries[2].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
+    -- Raw tram XY needs a quarter-turn into the vertical WMO preview.
+    UnitPosition=function() return 34.1,-10.1,0,369 end
+    assert(Maps:GetPlayerPlaceID()=='tram')
+    Maps:LayoutPlaceView(); assert(view.player:IsShown())
+    local tb=view.data.bounds
+    local point=view.player.points[1]
+    assert(math.abs(point[4]-(tb.west-34.1)/(tb.west-tb.east)*1002)<.00001)
+    assert(math.abs(point[5]+(tb.north-10.1)/(tb.north-tb.south)*668)<.00001)
+    assert(math.abs(view.player.rotation-math.pi)<.00001,'heading follows the same quarter turn as the position')
+    UnitPosition=function() return -30.6,-10.2,0,369 end
+    Maps:LayoutPlaceView()
+    assert(view.player.points[1][4]>point[4],'moving along world X moves across the station')
+    UnitPosition=function() return nil,nil,nil,369 end
+    Maps:LayoutPlaceView(); assert(not view.player:IsShown(),'missing coordinates never leave a stale player marker')
+    UnitPosition=function() return 0,0,0,0 end
+    view.panX=1000000; Maps:LayoutPlaceView()
+    assert(math.abs(view.panX)<.00001,'a narrow tram overview cannot be dragged sideways into empty padding')
+    for i=1,100 do view.scripts.OnMouseWheel(nil,1) end
+    assert(view.zoom==16,'tram zoom supports its long route but is still capped')
+    view.fit.scripts.OnClick()
+    combat=true; view.scripts.OnMouseWheel(nil,1); assert(view.zoom==1.25)
+    assert(scroll.currentScale==nativeScale,'place zoom only changes our own image canvas')
+    combat=false; view.back.scripts.OnClick(); assert(not view:IsShown())
+    Maps:OpenPlace('oldIronforge'); map:OnMapChanged(); assert(not view:IsShown())
+    assert(not Maps:OpenPlace('missing'),'unknown place IDs are rejected')
+    map.GetMapID=function() return 1429 end
+    Maps:UpdatePlaceAnchor(); assert(not Maps.placeAnchor:IsShown())
+    assert(Maps:OpenPlace('tram'),'place maps can be opened remotely from another zone')
+    map:Hide(); assert(not view:IsShown())
+    map:Show()
+    local getRect=C_Map.GetMapRectOnMap
+    C_Map.GetMapRectOnMap=function(city,parent)
+        if city==1455 and (parent==1426 or parent==1415) then return .1,.3,.2,.6 end
+        if city==1415 and parent==947 then return .4,.8,.1,.7 end
+    end
+    for _,parent in ipairs({1426,1415}) do
+        map.GetMapID=function() return parent end
+        Maps:UpdatePlaceAnchor()
+        assert(Maps.placeAnchor:IsShown()==(parent==1426 or not era),'Era has no Hall of Thanes overview marker')
+        if parent==1426 or not era then
+            local position=Maps.placeAnchor.points[1]
+            assert(math.abs(position[4]-layer.layerWidth*.188)<.00001 and math.abs(position[5]+layer.layerHeight*.4076)<.00001)
+        end
+    end
+    local canvasScale=scroll:GetCanvasScale()
+    if type(canvasScale)~='number' or canvasScale<=0 then canvasScale=1 end
+    if not era then assert(math.abs(Maps.placeAnchor:GetWidth()*canvasScale-16)<.00001,'continent overview has a smaller marker') end
+    map.GetMapID=function() return 947 end
+    Maps:UpdatePlaceAnchor(); assert(Maps.placeAnchor:IsShown()==not era,'world dungeon overview is Forever-only')
+    if not era then
+        local worldPosition=Maps.placeAnchor.points[1]
+        assert(math.abs(worldPosition[4]-layer.layerWidth*.4752)<.00001 and math.abs(worldPosition[5]+layer.layerHeight*.34456)<.00001)
+        assert(math.abs(Maps.placeAnchor:GetWidth()*canvasScale-16)<.00001,'world overview also keeps a small marker')
+        assert(Maps.placeAnchor.entranceKind=='dungeon' and not Maps.placeAnchor.entranceBadge:IsShown(),
+            'overview uses a direct dungeon icon without a door or approach badge')
+        Maps.placeAnchor.scripts.OnClick()
+        assert(view:IsShown() and view.placeID==3065)
+        Maps:ClosePlace()
+
+    end
+    assert(not Maps:OpenPlace('oldIronforge'),'the special approach map is restricted to Ironforge and Dun Morogh')
+    local overviewEntries=OpenDropdown(Maps.placesDropdown)
+    assert(#overviewEntries==2 and overviewEntries[1].value=='tram','the approach is not offered from overview menus')
+    C_Map.GetMapRectOnMap=function() return nil end
+    Maps:UpdatePlaceAnchor(); assert(not Maps.placeAnchor:IsShown(),'unknown parent projection must not guess a position')
+    map.GetMapID=function() return 1426 end
+    C_Map.GetMapRectOnMap=function() return 0,0,0,0 end
+    Maps:UpdatePlaceAnchor(); assert(Maps.placeAnchor:IsShown(),'Dun Morogh falls back to verified world bounds for a sibling city')
+    local x,y=Maps:GetPlaceAnchorPosition(1426)
+    assert(x>.55 and x<.65 and y>.25 and y<.35,'the fallback places the entrance in Ironforge in northeastern Dun Morogh')
+    assert(math.abs(Maps.placeAnchor:GetWidth()*canvasScale-20)<.00001,'zone maps retain the more readable marker size')
+    C_Map.GetMapRectOnMap=getRect
+    local marker=Widget()
+    for _,kind in ipairs({'passage','dungeon','raid','dungeonApproach','raidApproach'}) do
+        Maps:ApplyEntranceIcon(marker,kind); Maps:SizeEntranceIcon(marker,2)
+        local expected=(kind=='dungeon' or kind=='raid') and 16 or 10
+        assert(marker:GetWidth()==expected,'portals are larger than doors and keep their display size under zoom')
+        local badge=rawget(marker,'entranceBadge')
+        if kind=='dungeonApproach' or kind=='raidApproach' then
+            assert(badge:IsShown() and badge:GetWidth()==10)
+        else assert(not badge or not badge:IsShown()) end
+    end
+    local follow,playerMap=Maps.db.followPlayerZone,Maps.playerMapID
+    Maps:ClosePlace(); Maps.db.followPlayerZone=true
+    map.GetMapID=function() return 1455 end; Maps.playerMapID=1455; Maps.playerPlaceID=nil
+    UnitPosition=function() return 34.1,-10.1,0,369 end
+    Maps:FollowPlayerPlace(false)
+    assert(view:IsShown() and view.placeID=='tram' and Maps.autoPlaceID=='tram')
+    view.back.scripts.OnClick(); Maps:FollowPlayerPlace(false)
+    assert(not view:IsShown(),'back is not undone by repeated subzone events')
+    Maps:FollowPlayerPlace(true); assert(view:IsShown(),'opening the map inside the tram selects its view')
+    UnitPosition=function() return 0,0,0,0 end
+    Maps:FollowPlayerPlace(false); assert(not view:IsShown(),'leaving the tram closes an automatically selected view')
+    Maps.playerPlaceID=nil; Maps.playerMapID=1429
+    UnitPosition=function() return 0,0,0,369 end
+    Maps:FollowPlayerPlace(false); assert(not view:IsShown(),'deliberately browsing another map is preserved')
+    Maps.db.followPlayerZone=false; Maps:FollowPlayerPlace(true)
+    assert(not view:IsShown(),'automatic place selection respects the follow-zone option')
+    Maps.db.followPlayerZone=true; map:Hide(); Maps:FollowPlayerPlace(true)
+    assert(not view:IsShown() and not map:IsShown(),'entering the tram never opens a closed map window')
+    map:Show(); assert(view:IsShown() and view.placeID=='tram','the actual map OnShow selects the tram')
+    Maps:ClosePlace()
+    -- City portals use independent measured positions; neither appears on overviews.
+    UnitPosition=function() return 0,0,0,0 end
+    local selected=1453
+    map.GetMapID=function() return selected end
+    local changes=0
+    map.SetMapID=function(_,id) selected=id; changes=changes+1; map:OnMapChanged() end
+    Maps:ClosePlace(); Maps:UpdatePlaceAnchor()
+    assert(Maps.tramEntrances[1]:IsShown() and not Maps.tramEntrances[2]:IsShown())
+    local product=era and 'era' or 'forever'
+    local sb=Maps.terrainCatalog[product].maps[1453].bounds
+    local sp=Maps.tramEntrances[1].points[1]
+    assert(math.abs(sp[4]-(sb.west-521.5)/(sb.west-sb.east)*layer.layerWidth)<.00001)
+    assert(Maps.tramEntrances[1].icon.texture==136441)
+    local cartUV=Maps.tramEntrances[1].icon.texCoord
+    assert(cartUV[1]==(era and 0 or 16/256) and cartUV[2]==(era and 16/128 or 32/256)
+        and cartUV[3]==0 and cartUV[4]==(era and 16/128 or 16/512),'native mine icon uses the actual client sheet dimensions')
+    Maps.tramEntrances[1].scripts.OnClick(); assert(view:IsShown() and view.placeID=='tram')
+    assert(view.tramExits[1]:IsShown() and view.tramExits[2]:IsShown())
+    assert(not Maps.tramEntrances[1]:IsShown(),'city entrance is hidden behind custom view')
+    local tp=view.tramExits[1].points[1]
+    local b=view.data.bounds
+    assert(math.abs(tp[4]-(b.west-70.099998474121)/(b.west-b.east)*1002)<.00001)
+    assert(math.abs(tp[5]+(b.north+2491)/(b.north-b.south)*668)<.00001)
+    view.tramExits[2].scripts.OnClick()
+    assert(selected==1455 and changes==1 and not view:IsShown(),'Ironforge exit opens the native city map')
+    Maps:UpdatePlaceAnchor(); assert(Maps.tramEntrances[2]:IsShown() and not Maps.tramEntrances[1]:IsShown())
+    Maps.tramEntrances[2].scripts.OnClick()
+    combat=true; view.tramExits[1].scripts.OnClick()
+    assert(changes==1 and Maps.tramDestination==1453 and view:IsShown(),'combat defers native navigation')
+    combat=false; Maps:FlushTramDestination()
+    assert(selected==1453 and changes==2 and not view:IsShown())
+    Maps:OpenPlace('tram'); combat=true; view.tramExits[2].scripts.OnClick()
+    Maps:ClosePlace(); combat=false; Maps:FlushTramDestination()
+    assert(changes==2,'closing the view cancels a deferred exit click')
+    selected=1429; Maps:UpdatePlaceAnchor()
+    assert(Maps.tramEntrances[1]:IsShown() and not Maps.tramEntrances[2]:IsShown())
+    selected=1426; Maps:UpdatePlaceAnchor()
+    assert(not Maps.tramEntrances[1]:IsShown() and Maps.tramEntrances[2]:IsShown())
+    local nativeRect=C_Map.GetMapRectOnMap
+    C_Map.GetMapRectOnMap=function(city,parent)
+        if (city==1453 or city==1455) and parent==1415 then
+            return city==1453 and .2 or .4,city==1453 and .3 or .5,.3,.4
+        end
+        if city==1415 and parent==947 then return .6,.9,.1,.9 end
+    end
+    for _,id in ipairs({1415,947}) do
+        selected=id; Maps:UpdatePlaceAnchor()
+        assert(Maps.tramEntrances[1]:IsShown() and Maps.tramEntrances[2]:IsShown())
+        local x,y=Maps:GetTramEntrancePosition(1,id)
+        local cityX,cityY=Maps:GetTramEntrancePosition(1,1453)
+        local cx,cy=.2+.1*cityX,.3+.1*cityY
+        if id==947 then cx,cy=.6+.3*cx,.1+.8*cy end
+        assert(math.abs(x-cx)<.00001 and math.abs(y-cy)<.00001,'parent projection preserves the measured entrance')
+        assert(math.abs(Maps.tramEntrances[1]:GetWidth()*scroll:GetCanvasScale()-22)<.00001)
+    end
+    C_Map.GetMapRectOnMap=nativeRect
+    selected=1431; Maps:UpdatePlaceAnchor()
+    assert(not Maps.tramEntrances[1]:IsShown() and not Maps.tramEntrances[2]:IsShown())
+    Maps.db.followPlayerZone,Maps.playerMapID=follow,playerMap
+    Maps.playerPlaceID=nil
+    map.GetMapID,map.SetMapID,UnitPosition=getMapID,setMapID,unitPosition
+    IsMouseButtonDown,GetPlayerFacing,GameTooltip=mouseDown,facing,tooltip
+    map:Show()
+    print('PASS: remote place maps, verified entrance anchor, independent pan/zoom/combat input and native map isolation.')
 end

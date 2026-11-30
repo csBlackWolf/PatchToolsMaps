@@ -1,0 +1,513 @@
+local _, Maps = ...
+local names={oldIronforge="PLACE_OLD_IF",tram="PLACE_TRAM",
+    [34]="PLACE_STOCKADES",[43]="PLACE_WAILING",[249]="PLACE_ONYXIA",[389]="PLACE_RAGEFIRE",[3065]="PLACE_IF_DUNGEON"}
+local instanceIDs={34,43,249,389,3065}
+-- User-measured portal positions, separately in Azeroth and tram world space.
+local tramStops={
+    {mapID=1453,name="PLACE_STORMWIND",north=-8351.7001953125,west=521.5,tramNorth=70.099998474121,tramWest=2491},
+    {mapID=1455,name="PLACE_IRONFORGE",north=-4839.8002929688,west=-1321,tramNorth=71.099998474121,tramWest=10.60000038147},
+}
+local function ProjectWorld(bounds,north,west)
+    return (bounds.west-west)/(bounds.west-bounds.east),(bounds.north-north)/(bounds.north-bounds.south)
+end
+local function ClampPan(pan,first,last,center,size,scale)
+    local low,high=(first-center)*scale,(last-center)*scale
+    local value
+    if high-low<=size then value=-(low+high)/2
+    else value=math.max(size/2-high,math.min(-size/2-low,pan)) end
+    return math.abs(value)<.00001 and 0 or value
+end
+
+function Maps:GetPlaces()
+    local product=PatchTools and (PatchTools.isForever and "forever" or PatchTools.isClassicEra and "era")
+    return product and self.placeCatalog and self.placeCatalog[product]
+end
+
+function Maps:ClosePlace()
+    if self.placeView then self.placeView:Hide(); self.placeView.drag=nil end
+    self.autoPlaceID=nil
+    self.tramDestination=nil
+end
+
+function Maps:LayoutPlaceView()
+    local view=self.placeView
+    if not view or not view:IsShown() then return end
+    local width,height=view.viewport:GetWidth(),view.viewport:GetHeight()
+    if width<=0 or height<=0 then return end
+    local scale=math.min(width/1002,height/668)*view.zoom
+    -- Bound the actual imagery, not the aspect-ratio padding around the tram.
+    -- When an axis fits, it is centered and cannot be dragged out of view.
+    local bounds=view.contentBounds
+    view.panX=ClampPan(view.panX,bounds.left,bounds.right,501,width,scale)
+    view.panY=ClampPan(view.panY,bounds.top,bounds.bottom,334,height,scale)
+    local key=width..":"..height..":"..view.zoom..":"..view.panX..":"..view.panY
+    if view.layoutKey~=key then
+        view.canvas:SetScale(scale)
+        view.canvas:ClearAllPoints()
+        view.canvas:SetPoint("CENTER",view.viewport,"CENTER",view.panX/scale,view.panY/scale)
+        view.layoutKey=key
+    end
+    view.tramTimerBar:SetShown(view.placeID=="tram" and not not self.db.tramTimerTest)
+    if view.placeID=="tram" then view.tramTimerText:SetText(self:GetTramTimerText()) end
+    view.player:Hide()
+    for i,stop in ipairs(tramStops) do
+        local button=view.tramExits[i]
+        button:SetShown(view.placeID=="tram")
+        if view.placeID=="tram" then
+            local x,y=ProjectWorld(view.data.bounds,-stop.tramWest,stop.tramNorth)
+            button:ClearAllPoints(); button:SetPoint("CENTER",view.canvas,"TOPLEFT",x*1002,-y*668)
+            self:SizeEntranceIcon(button,scale)
+        end
+    end
+    view.dungeonEntrance:Hide()
+    if view.placeID=="oldIronforge" and PatchTools.isForever then
+        -- Door position reported by the user inside the lower room.
+        local b=view.data.bounds
+        local x=(b.west-(-931.5))/(b.west-b.east)
+        local y=(b.north-(-4822.8002929688))/(b.north-b.south)
+        view.dungeonEntrance:ClearAllPoints()
+        view.dungeonEntrance:SetPoint("CENTER",view.canvas,"TOPLEFT",x*1002,-y*668)
+        self:SizeEntranceIcon(view.dungeonEntrance,scale)
+        view.dungeonEntrance:Show()
+    end
+    -- No floor is inferred from XY or a repeated subzone name. Only show the
+    -- player's XY on the manually selected view when its world map matches.
+    if view.data.worldMapID and type(UnitPosition)=="function" then
+        local ok,north,west,_,worldID=pcall(UnitPosition,"player")
+        local b=view.data.bounds
+        if ok and worldID==view.data.worldMapID and type(north)=="number" and type(west)=="number" then
+            -- Global WMO at origin: raw world XY = -model XY. The tram
+            -- image uses (model Y,-model X), a quarter turn from world north.
+            local quarterTurn=view.placeID=="tram" or view.data.quarterTurn
+            if quarterTurn then north,west=-west,north end
+            local x,y=(b.west-west)/(b.west-b.east),(b.north-north)/(b.north-b.south)
+            if x>=0 and x<=1 and y>=0 and y<=1 then
+                view.player:ClearAllPoints(); view.player:SetPoint("CENTER",view.canvas,"TOPLEFT",x*1002,-y*668)
+                view.player:SetSize(32/scale,32/scale)
+                if type(GetPlayerFacing)=="function" then
+                    local facing=GetPlayerFacing()
+                    if type(facing)=="number" then view.player:SetRotation(facing+(quarterTurn and math.pi/2 or 0)) end
+                end
+                view.player:Show()
+            end
+        end
+    end
+end
+
+local function ProjectRect(from,to,x,y)
+    if type(C_Map.GetMapRectOnMap)~="function" then return end
+    local ok,minX,maxX,minY,maxY=pcall(C_Map.GetMapRectOnMap,from,to)
+    if not ok or type(minX)~="number" or type(maxX)~="number" or type(minY)~="number" or type(maxY)~="number" then return end
+    if maxX<=minX or maxY<=minY then return end
+    x,y=minX+(maxX-minX)*x,minY+(maxY-minY)*y
+    if x>=0 and x<=1 and y>=0 and y<=1 then return x,y end
+end
+
+function Maps:GetPlaceAnchorPosition(mapID)
+    if mapID==1455 then return .440,.519 end
+    if mapID~=1426 and mapID~=1415 and mapID~=947 then return end
+    local x,y=ProjectRect(1455,mapID,.440,.519)
+    if x then return x,y end
+    if mapID==1426 then
+        -- Ironforge's native parent is the continent, not Dun Morogh.
+        -- A sibling rectangle may be unavailable; both verified terrain
+        -- regions still share the same Azeroth world-coordinate system.
+        local product=PatchTools.isForever and "forever" or "era"
+        local maps=self.terrainCatalog[product].maps
+        local city,zone=maps[1455].bounds,maps[1426].bounds
+        local north=city.north-(city.north-city.south)*.519
+        local west=city.west-(city.west-city.east)*.440
+        x,y=(zone.west-west)/(zone.west-zone.east),(zone.north-north)/(zone.north-zone.south)
+        if x>=0 and x<=1 and y>=0 and y<=1 then return x,y end
+    elseif mapID==947 then
+        -- Some clients expose only the successive parent rectangles.
+        x,y=ProjectRect(1455,1415,.440,.519)
+        if x then return ProjectRect(1415,947,x,y) end
+    end
+end
+
+function Maps:ZoomPlace(delta)
+    local view=self.placeView
+    if not view or not view:IsShown() or delta==0 then return end
+    view.drag=nil
+    local previous=view.zoom
+    view.zoom=math.max(1,math.min(view.maxZoom,previous*(delta>0 and 1.25 or .8)))
+    local ratio=view.zoom/previous
+    local centerX,centerY=view.viewport:GetCenter()
+    local focusX,focusY=0,0
+    if type(centerX)=="number" and type(centerY)=="number" then
+        local x,y=GetCursorPosition(); local effective=view:GetEffectiveScale()
+        focusX,focusY=x/effective-centerX,y/effective-centerY
+    end
+    view.panX=focusX-(focusX-view.panX)*ratio
+    view.panY=focusY-(focusY-view.panY)*ratio
+    self:LayoutPlaceView()
+end
+
+function Maps:OpenPlace(id)
+    local places=self:GetPlaces()
+    local data=places and places[id]
+    local view=self.placeView
+    if not data or not view or not self:UseCustomFrame() then return false end
+    if id=="oldIronforge" and self.map:GetMapID()~=1455 and self.map:GetMapID()~=1426 then return false end
+    self.autoPlaceID=nil
+    view.data,view.placeID=data,id
+    view.zoom,view.panX,view.panY=1,0,0
+    view.maxZoom=id=="tram" and 16 or 4
+    view.title:SetText(self:T(names[id] or id))
+    local plan=self.TerrainGeometry.Plan(data.tiles,data.bounds,1002,668)
+    local bounds={left=math.huge,right=-math.huge,top=math.huge,bottom=-math.huge}
+    for i,row in ipairs(plan) do
+        bounds.left=math.min(bounds.left,row.x); bounds.right=math.max(bounds.right,row.x+row.width)
+        bounds.top=math.min(bounds.top,row.y); bounds.bottom=math.max(bounds.bottom,row.y+row.height)
+        local texture=view.textures[i]
+        if not texture then texture=view.canvas:CreateTexture(nil,"ARTWORK"); view.textures[i]=texture end
+        self:ApplyMapImageTile(texture,row)
+    end
+    if #plan==0 then self:ClosePlace(); return false end
+    view.contentBounds=bounds
+    for i=#plan+1,#view.textures do view.textures[i]:Hide() end
+    view:Show(); self:LayoutPlaceView(); self:UpdatePlaceAnchor()
+    return true
+end
+
+-- Client AreaTrigger 702, at the Stockade entrance in Stormwind.
+function Maps:UpdateStockadeEntrance()
+    local pin=self.stockadeEntrance
+    if not pin then return end
+    local mapID=self.map:GetMapID()
+    if not self.map:IsShown() or self.placeView:IsShown() or not self:UseCustomFrame()
+        or (mapID~=1453 and mapID~=1429 and mapID~=1415 and mapID~=947) then
+        pin:Hide()
+        return
+    end
+    local product=PatchTools.isForever and "forever" or "era"
+    local maps=self.terrainCatalog[product].maps
+    local scale=self.map.ScrollContainer:GetCanvasScale()
+    local layers=C_Map.GetMapArtLayers(mapID)
+    local layer=layers and layers[self:GetReadyLayerIndex() or 1]
+    if not layer then pin:Hide(); return end
+    if pin:IsShown() and pin.lastMap==mapID and pin.lastScale==scale
+        and pin.lastWidth==layer.layerWidth and pin.lastHeight==layer.layerHeight then return end
+    local region=maps[mapID] or maps[1453]
+    local x,y=ProjectWorld(region.bounds,-9023.26,892.398)
+    local overview=mapID==1415 or mapID==947
+    if overview then
+        x,y=ProjectRect(1453,mapID,x,y)
+        if not x and mapID==947 then
+            x,y=ProjectWorld(region.bounds,-9023.26,892.398)
+            x,y=ProjectRect(1453,1415,x,y)
+            if x then x,y=ProjectRect(1415,947,x,y) end
+        end
+    end
+    if not x then pin:Hide(); return end
+    pin.lastMap,pin.lastScale,pin.lastWidth,pin.lastHeight=mapID,scale,layer.layerWidth,layer.layerHeight
+    pin:ClearAllPoints()
+    pin:SetPoint("CENTER",self.map:GetCanvas(),"TOPLEFT",x*layer.layerWidth,-y*layer.layerHeight)
+    self:SizeEntranceIcon(pin,scale,overview)
+    pin:Show()
+end
+
+function Maps:UpdatePlaceAnchor()
+    self:UpdateStockadeEntrance()
+    self:UpdateTramEntrances()
+    local anchor=self.placeAnchor
+    if not anchor then return end
+    local mapID=self.map:GetMapID()
+    local overview=mapID==1415 or mapID==947
+    local x,y=self:GetPlaceAnchorPosition(mapID)
+    local wanted=not not (x and (not overview or PatchTools.isForever) and self.map:IsShown() and self:UseCustomFrame()
+        and not self.placeView:IsShown())
+    anchor:SetShown(wanted)
+    if not wanted then return end
+    anchor.isDungeonOverview=overview
+    local kind=overview and "dungeon" or PatchTools.isForever and "dungeonApproach" or "passage"
+    if anchor.entranceKind~=kind then self:ApplyEntranceIcon(anchor,kind) end
+    local layers=C_Map.GetMapArtLayers(mapID)
+    local layer=layers and layers[self:GetReadyLayerIndex() or 1]
+    if not layer then anchor:Hide(); return end
+    anchor:ClearAllPoints()
+    -- Entrance supplied by the user at the High Seat, not a guessed dungeon POI.
+    anchor:SetPoint("CENTER",self.map:GetCanvas(),"TOPLEFT",layer.layerWidth*x,-layer.layerHeight*y)
+    local scroll=self.map.ScrollContainer
+    local scale=scroll and scroll.GetCanvasScale and scroll:GetCanvasScale() or 1
+    if type(scale)~="number" or scale<=0 then scale=1 end
+    self:SizeEntranceIcon(anchor,scale,overview)
+    -- Pins from other addons may use a higher strata than the canvas images.
+    -- This is our own button, never a change to Blizzard's pin templates.
+    anchor:SetFrameStrata("DIALOG")
+    anchor:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+1000)
+end
+
+function Maps:GetTramEntrancePosition(index,mapID)
+    local stop=tramStops[index]
+    if not stop then return end
+    local zone=stop.mapID==1453 and 1429 or 1426
+    local product=PatchTools.isForever and "forever" or "era"
+    local regions=self.terrainCatalog[product].maps
+    if mapID==stop.mapID or mapID==zone then
+        local region=regions[mapID]
+        if region then return ProjectWorld(region.bounds,stop.north,stop.west) end
+        return
+    end
+    if mapID~=1415 and mapID~=947 then return end
+    local city=regions[stop.mapID]
+    if not city then return end
+    local x,y=ProjectWorld(city.bounds,stop.north,stop.west)
+    local projectedX,projectedY=ProjectRect(stop.mapID,mapID,x,y)
+    if projectedX then return projectedX,projectedY end
+    if mapID==947 then
+        projectedX,projectedY=ProjectRect(stop.mapID,1415,x,y)
+        if projectedX then return ProjectRect(1415,947,projectedX,projectedY) end
+    end
+end
+
+function Maps:UpdateTramEntrances()
+    if not self.tramEntrances then return end
+    local mapID=self.map:GetMapID()
+    local visible=self.map:IsShown() and self:UseCustomFrame() and not self.placeView:IsShown()
+    local layers=visible and C_Map.GetMapArtLayers(mapID)
+    local layer=layers and layers[self:GetReadyLayerIndex() or 1]
+    local scroll=self.map.ScrollContainer
+    local scale=scroll and scroll.GetCanvasScale and scroll:GetCanvasScale() or 1
+    for i,stop in ipairs(tramStops) do
+        local button=self.tramEntrances[i]
+        local x,y=self:GetTramEntrancePosition(i,mapID)
+        local wanted=visible and x and layer
+        button:SetShown(not not wanted)
+        if wanted then
+            button:ClearAllPoints()
+            button:SetPoint("CENTER",self.map:GetCanvas(),"TOPLEFT",layer.layerWidth*x,-layer.layerHeight*y)
+            self:SizeEntranceIcon(button,scale,mapID==1415 or mapID==947)
+            button:SetFrameStrata("DIALOG")
+            button:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+1000)
+        end
+    end
+end
+
+function Maps:GoToTramCity(mapID)
+    if mapID~=1453 and mapID~=1455 then return end
+    -- Native map changes are deferred just like automatic zone following.
+    if InCombatLockdown and InCombatLockdown() then self.tramDestination=mapID; return end
+    self:ClosePlace()
+    self.zoneFollowPending=nil
+    self.map:SetMapID(mapID)
+end
+
+function Maps:FlushTramDestination()
+    local destination=self.tramDestination
+    if destination and self.map:IsShown() and self.placeView:IsShown() and self.placeView.placeID=="tram" then
+        self:GoToTramCity(destination)
+    else self.tramDestination=nil end
+end
+
+function Maps:BuildPlaceStatus()
+    local text="Places: view="..tostring(self.placeView and self.placeView:IsShown() and self.placeView.placeID or "none")
+    local view=self.placeView
+    if view and view:IsShown() then
+        text=text.."; zoom="..tostring(view.zoom).."; pan="..tostring(view.panX)..","..tostring(view.panY)
+            .."; viewport="..tostring(view.viewport:GetWidth()).."x"..tostring(view.viewport:GetHeight())
+    end
+    if type(UnitPosition)=="function" then
+        local ok,north,west,z,worldID=pcall(UnitPosition,"player")
+        if ok then return text.."; position="..tostring(north)..","..tostring(west)..","..tostring(z).."; world="..tostring(worldID) end
+    end
+    return text.."; position=unavailable"
+end
+
+-- Unlike C_Map percentages, UnitPosition remains available in the tram.
+function Maps:GetPlayerPlaceID()
+    local worldID
+    if type(UnitPosition)=="function" then
+        local ok,_,_,_,world=pcall(UnitPosition,"player")
+        if ok then worldID=world end
+    end
+    if worldID==nil and type(GetInstanceInfo)=="function" then
+        worldID=select(8,GetInstanceInfo())
+    end
+    if worldID==369 then return "tram" end
+    local places=self:GetPlaces()
+    if places and places[worldID] then return worldID end
+end
+
+function Maps:FollowPlayerPlace(opening)
+    local current=self:GetPlayerPlaceID()
+    local previous=self.playerPlaceID
+    self.playerPlaceID=current
+    if self.autoPlaceID and current~=self.autoPlaceID then self:ClosePlace() end
+    if not self.db.followPlayerZone or not self.map:IsShown() or not current then return end
+    if not opening and (current==previous or (self.placeView and self.placeView:IsShown())
+        or (self.playerMapID and self.map:GetMapID()~=self.playerMapID)) then return end
+    if self:OpenPlace(current) then
+        self.autoPlaceID=current
+        self.zoneFollowPending=nil
+    end
+end
+
+function Maps:InstallPlaces()
+    if self.placeView or not self:GetPlaces() then return end
+    local view=CreateFrame("Frame",nil,self.map.ScrollContainer)
+    self.placeView=view
+    view:SetAllPoints(self.map.ScrollContainer); view:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+2000)
+    view:SetClipsChildren(true); view:EnableMouse(true); view:EnableMouseWheel(true)
+    local bg=view:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(view); bg:SetColorTexture(0,0,0,1)
+    view.viewport=CreateFrame("Frame",nil,view)
+    view.viewport:SetPoint("TOPLEFT",0,-30); view.viewport:SetPoint("BOTTOMRIGHT",0,0)
+    view.viewport:SetClipsChildren(true)
+    view.canvas=CreateFrame("Frame",nil,view.viewport); view.canvas:SetSize(1002,668)
+    view.textures={}
+    local playerLayer=CreateFrame("Frame",nil,view.canvas)
+    playerLayer:SetAllPoints(view.canvas); playerLayer:SetFrameLevel(view.canvas:GetFrameLevel()+30)
+    view.player=playerLayer:CreateTexture(nil,"OVERLAY")
+    view.player:SetTexture("Interface\\WorldMap\\WorldMapArrow"); view.player:Hide()
+    view.dungeonEntrance=CreateFrame("Button",nil,view.canvas)
+    view.dungeonEntrance:SetFrameLevel(view.canvas:GetFrameLevel()+10)
+    self:ApplyEntranceIcon(view.dungeonEntrance,"dungeon")
+    view.dungeonEntrance:SetScript("OnClick",function() self:OpenPlace(3065) end)
+    view.dungeonEntrance:SetScript("OnEnter",function(button)
+        GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
+        GameTooltip:SetText(self:T("PLACE_IF_DUNGEON"),1,1,1,1,true); GameTooltip:Show()
+    end)
+    view.dungeonEntrance:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    view.dungeonEntrance:Hide()
+    view.tramExits={}; self.tramEntrances={}
+    for i,stop in ipairs(tramStops) do
+        local entrance=CreateFrame("Button",nil,self.map:GetCanvas())
+        local exit=CreateFrame("Button",nil,view.canvas)
+        self.tramEntrances[i],view.tramExits[i]=entrance,exit
+        exit:SetFrameLevel(view.canvas:GetFrameLevel()+10)
+        self:ApplyEntranceIcon(entrance,"tram"); self:ApplyEntranceIcon(exit,"passage")
+        entrance:SetScript("OnClick",function() self:OpenPlace("tram") end)
+        exit:SetScript("OnClick",function() self:GoToTramCity(stop.mapID) end)
+        for _,button in ipairs({entrance,exit}) do
+            local label=button==entrance and (self:T("PLACE_TRAM").." – "..self:T(stop.name)) or self:T(stop.name)
+            button:SetScript("OnEnter",function(owner)
+                GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
+                GameTooltip:SetText(label,1,1,1,1,true)
+                if self.db.tramTimerTest then GameTooltip:AddLine(self:GetTramTimerText(stop.mapID),1,.85,.4,true) end
+                GameTooltip:Show()
+            end)
+            button:SetScript("OnLeave",function() GameTooltip:Hide() end)
+            button:Hide()
+        end
+    end
+    view.tramTimerBar=CreateFrame("Frame",nil,view)
+    view.tramTimerBar:SetPoint("BOTTOMLEFT",0,0); view.tramTimerBar:SetPoint("BOTTOMRIGHT",0,0)
+    view.tramTimerBar:SetHeight(22); view.tramTimerBar:SetFrameLevel(view:GetFrameLevel()+6)
+    local timerBG=view.tramTimerBar:CreateTexture(nil,"BACKGROUND")
+    timerBG:SetAllPoints(view.tramTimerBar); timerBG:SetColorTexture(0,0,0,.85)
+    view.tramTimerText=view.tramTimerBar:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+    view.tramTimerText:SetPoint("LEFT",5,0); view.tramTimerText:SetPoint("RIGHT",-5,0)
+    view.tramTimerBar:Hide()
+    -- Toolbar stays above the independent image canvas, including at high zoom.
+    local controls=CreateFrame("Frame",nil,view); controls:SetAllPoints(view)
+    controls:SetFrameLevel(view:GetFrameLevel()+5)
+    local top=controls:CreateTexture(nil,"BACKGROUND"); top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT"); top:SetHeight(30); top:SetColorTexture(.02,.02,.02,1)
+    view.title=controls:CreateFontString(nil,"OVERLAY","GameFontNormal")
+    view.title:SetPoint("TOPLEFT",105,-9)
+    local back=CreateFrame("Button",nil,controls,"UIPanelButtonTemplate")
+    back:SetPoint("TOPLEFT",4,-3); back:SetSize(95,24); back:SetText(self:T("PLACE_BACK"))
+    back:SetScript("OnClick",function() self:ClosePlace() end); view.back=back
+    local fit=CreateFrame("Button",nil,controls,"UIPanelButtonTemplate")
+    fit:SetPoint("TOPRIGHT",-4,-3); fit:SetSize(90,24); fit:SetText(self:T("PLACE_FIT"))
+    fit:SetScript("OnClick",function() view.drag=nil; view.zoom,view.panX,view.panY=1,0,0; self:LayoutPlaceView() end); view.fit=fit
+    view:SetScript("OnMouseWheel",function(_,delta)
+        self:ZoomPlace(delta)
+    end)
+    view:SetScript("OnMouseDown",function(_,button)
+        if button=="RightButton" then self:ClosePlace(); return end
+        if button=="LeftButton" then
+            local x,y=GetCursorPosition(); view.drag={x=x,y=y,panX=view.panX,panY=view.panY}
+        end
+    end)
+    view:SetScript("OnMouseUp",function() view.drag=nil end)
+    view:SetScript("OnHide",function() view.drag=nil end)
+    local elapsed=0
+    view:SetScript("OnUpdate",function(_,dt)
+        if type(view.drag)=="table" then
+            if type(IsMouseButtonDown)=="function" and not IsMouseButtonDown("LeftButton") then
+                view.drag=nil
+            else
+                local x,y=GetCursorPosition(); local scale=view:GetEffectiveScale()
+                view.panX=view.panX+(x-view.drag.x)/scale
+                view.panY=view.panY+(y-view.drag.y)/scale
+                view.drag.x,view.drag.y=x,y
+            end
+        end
+        elapsed=elapsed+dt
+        if elapsed>=.05 then elapsed=0; self:LayoutPlaceView() end
+    end)
+    view:Hide()
+    local dropdown=CreateFrame("Frame","PatchToolsMapsPlacesDropdown",self.map,"UIDropDownMenuTemplate")
+    self.placesDropdown=dropdown
+    UIDropDownMenu_Initialize(dropdown,function(_,level)
+        local instances=level==2 and UIDROPDOWNMENU_MENU_VALUE=="instances"
+        if level and level>1 and not instances then return end
+        local choices=instances and instanceIDs or {"oldIronforge","tram"}
+        for _,id in ipairs(choices) do
+            local localAccess=id~="oldIronforge" or self.map:GetMapID()==1455 or self.map:GetMapID()==1426
+            if localAccess and self:GetPlaces()[id] then
+                local info=UIDropDownMenu_CreateInfo()
+                info.text,info.value=self:T(names[id]),id
+                info.func=function() self:OpenPlace(id) end
+                UIDropDownMenu_AddButton(info,level)
+            end
+        end
+        if not instances then
+            local info=UIDropDownMenu_CreateInfo()
+            info.text,info.value=self:T("PLACE_INSTANCES"),"instances"
+            info.hasArrow,info.notCheckable=true,true
+            UIDropDownMenu_AddButton(info,level)
+        end
+    end)
+    local _,placesButton=self:RegisterMapAction("PatchToolsMaps.places",{
+        icon="Interface\\Icons\\INV_Misc_Key_14",tooltip=function() return self:T("PLACE_MENU") end,
+        onClick=function(button) ToggleDropDownMenu(1,nil,dropdown,button,0,0) end,
+    })
+    if placesButton then placesButton.icon:SetAtlas("poi-door",false) end
+    local anchor=CreateFrame("Button",nil,self.map:GetCanvas())
+    local stockade=CreateFrame("Button",nil,self.map:GetCanvas())
+    self.stockadeEntrance=stockade
+    self:ApplyEntranceIcon(stockade,"dungeon")
+    stockade:SetFrameStrata("DIALOG")
+    stockade:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+1000)
+    stockade:SetScript("OnClick",function() self:OpenPlace(34) end)
+    stockade:SetScript("OnEnter",function(button)
+        GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
+        GameTooltip:SetText(self:T(names[34]))
+        GameTooltip:Show()
+    end)
+    stockade:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    self.placeAnchor=anchor
+    self:ApplyEntranceIcon(anchor,PatchTools.isForever and "dungeonApproach" or "passage")
+    anchor:SetScript("OnClick",function()
+        if anchor.isDungeonOverview then
+            self:OpenPlace(3065)
+        else self:OpenPlace("oldIronforge") end
+    end)
+    anchor:SetScript("OnEnter",function()
+        GameTooltip:SetOwner(anchor,"ANCHOR_RIGHT")
+        local key=anchor.isDungeonOverview and "PLACE_IF_DUNGEON" or PatchTools.isForever and "PLACE_ENTRANCE_DUNGEON" or "PLACE_ENTRANCE"
+        GameTooltip:SetText(self:T(key),1,1,1,1,true)
+        GameTooltip:Show()
+    end)
+    anchor:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    local driver=CreateFrame("Frame",nil,self.map)
+    self.placesDriver=driver
+    local time=0
+    driver:SetScript("OnUpdate",function(_,dt)
+        time=time+dt
+        if time>=.1 then time=0; self:UpdatePlaceAnchor(); if not self:UseCustomFrame() then self:ClosePlace() end end
+    end)
+    self.playerPlaceID=self:GetPlayerPlaceID()
+    self.map:HookScript("OnShow",function()
+        -- Native OnShow can still change the base map and close custom views.
+        -- Select after that layout; never force the map window to open.
+        C_Timer.After(0,function()
+            if self.map:IsShown() then self:FollowPlayerPlace(true) end
+        end)
+    end)
+    self.map:HookScript("OnHide",function() self:ClosePlace(); anchor:Hide(); for _,button in ipairs(self.tramEntrances) do button:Hide() end end)
+    hooksecurefunc(self.map,"OnMapChanged",function() self:ClosePlace(); self:UpdatePlaceAnchor() end)
+    self:UpdatePlaceAnchor()
+end

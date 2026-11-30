@@ -1,0 +1,153 @@
+local _, Maps = ...
+local T=Maps.Transit
+
+local function label(route)
+    return route.kind=="tram" and Maps:T("TRANSIT_TRAM") or route.name
+end
+
+function T:StopText(id,index,now)
+    local route=self.routes[id]
+    local info=C_Map.GetMapInfo(route.zones[index])
+    local seconds,docked=self:Wait(id,route.stops[index],now)
+    local event=seconds and Maps:T(docked and "TRANSIT_DEPART" or "TRANSIT_ARRIVE",
+        math.floor(seconds/60),math.floor(seconds%60)) or Maps:T("TRANSIT_UNKNOWN")
+    return (info and info.name or route.name).." · "..event
+end
+
+function T:TramText(station)
+    if not self.routes then return end
+    local now=self:Now()
+    local best,docked
+    for id=1,2 do
+        for index,stop in ipairs(self.routes[id].stops) do
+            if self.routes[id].zones[index]==station then
+                local wait,at=self:Wait(id,stop,now)
+                if wait and (not best or (at and not docked) or (at==docked and wait<best)) then best,docked=wait,at end
+            end
+        end
+    end
+    if best then return Maps:T(docked and "TRAM_TIMER_DEPART" or "TRAM_TIMER_ARRIVE",math.ceil(best)) end
+end
+
+local function project(mapID,world,north,west)
+    if not C_Map.GetMapPosFromWorldPos or not CreateVector2D then return end
+    local continent=world==0 and 1415 or world==1 and 1414
+    local target=mapID==947 and continent or mapID
+    local actual,point=C_Map.GetMapPosFromWorldPos(world,CreateVector2D(north,west),target)
+    if not point or actual~=target then return end
+    local x,y=point:GetXY()
+    if x<0 or x>1 or y<0 or y>1 then return end
+    if target~=mapID then
+        local l,r,t,b=C_Map.GetMapRectOnMap(target,mapID)
+        if not b or r<=l or b<=t then return end
+        x,y=l+x*(r-l),t+y*(b-t)
+    end
+    return x,y
+end
+
+function T:Pin(key,id,index,parent)
+    self.pins=self.pins or {}
+    local pin=self.pins[key]
+    if not pin then
+        pin=CreateFrame("Button",nil,parent)
+        self.pins[key]=pin
+        local route=self.routes[id]
+        pin.icon=pin:CreateTexture(nil,"ARTWORK")
+        pin.icon:SetAllPoints()
+        if route.kind=="tram" then Maps:ApplyEntranceIcon(pin,"tram")
+        else
+            local texture=route.kind=="ship" and 517162 or 1519491
+            if PatchTools.isClassicEra then texture=route.kind=="ship" and 134440 or 136243 end
+            pin.icon:SetTexture(texture)
+            pin.icon:SetTexCoord(.07,.93,.07,.93)
+        end
+        local function showTooltip(button)
+            GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
+            GameTooltip:SetText(label(route))
+            for i=1,#route.stops do
+                if not index or i==index then GameTooltip:AddLine(self:StopText(id,i,self:Now()),1,.85,.45,true) end
+            end
+            GameTooltip:Show()
+        end
+        pin:SetScript("OnEnter",showTooltip)
+        pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    elseif pin:GetParent()~=parent then pin:SetParent(parent) end
+    return pin
+end
+
+function T:Draw()
+    local map=Maps.map
+    local visible=Maps.db.transportPins~=false and map and map:IsShown() and Maps:UseCustomFrame()
+    local view=visible and Maps.placeView
+    local special=view and view:IsShown()
+    if not visible or (special and view.placeID~="tram") then
+        if self.pins then for _,p in pairs(self.pins) do p:Hide() end end
+        return
+    end
+    local mapID=map:GetMapID()
+    local layers=not special and C_Map.GetMapArtLayers(mapID)
+    local layer=layers and layers[Maps:GetReadyLayerIndex() or 1]
+    local canvas=special and view.canvas or map:GetCanvas()
+    local scale=special and view.canvas:GetScale() or map.ScrollContainer:GetCanvasScale()
+    self.drawPass=(self.drawPass or 0)+1
+    local function draw(id,index,x,y,w,h,size)
+        if not x or x<0 or x>1 or y<0 or y>1 or not scale or scale<=0 then return end
+        local p=self:Pin(id.."/"..(index or 0),id,index,canvas)
+        p.pass=self.drawPass
+        local px,py=x*w,-y*h
+        local level=canvas:GetFrameLevel()+(index and 80 or 82)
+        if p.transitSize~=size/scale then
+            p.transitSize=size/scale
+            p:SetSize(p.transitSize,p.transitSize)
+        end
+        if p.transitLevel~=level then p.transitLevel=level; p:SetFrameLevel(level) end
+        if p.transitCanvas~=canvas or p.transitX~=px or p.transitY~=py then
+            p.transitCanvas,p.transitX,p.transitY=canvas,px,py
+            p:ClearAllPoints()
+            p:SetPoint("CENTER",canvas,"TOPLEFT",px,-py)
+        end
+        p:Show()
+        if GameTooltip:IsOwned(p) then p:GetScript("OnEnter")(p) end
+    end
+    local now=self:Now()
+    if self.dockMap~=mapID then
+        self.dockMap=mapID
+        self.dockLocations={}
+    end
+    for id,route in pairs(self.routes) do
+        local phase=self:Phase(id,now)
+        if route.kind=="tram" then
+            if phase and Maps.db.tramTimerTest then
+                local _,_,west=self:Position(id,phase)
+                if west and special then
+                    local b=view.data.bounds
+                    draw(id,nil,(b.west-self.clocks[id].lane)/(b.west-b.east),(b.north+west)/(b.north-b.south),1002,668,19)
+                elseif west and layer and (mapID==947 or mapID==1415) then
+                    local f=math.max(0,math.min(1,(west+11.4)/2482.28))
+                    local x,y=project(mapID,0,-4839.8+f*(-8351.7+4839.8),-1321+f*(521.5+1321))
+                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,17)
+                end
+            end
+        elseif layer then
+            for i,stop in ipairs(route.stops) do
+                local pos=route.points[stop[3]]
+                local key=id*10+i
+                local loc=self.dockLocations[key]
+                if not loc or (not loc.x and now>=loc.retry) then
+                    local x,y=project(mapID,pos[2],pos[3],pos[4])
+                    loc={x=x,y=y,retry=now+3}
+                    self.dockLocations[key]=loc
+                end
+                draw(id,i,loc.x,loc.y,layer.layerWidth,layer.layerHeight,12)
+            end
+            if phase then
+                local world,n,w=self:Position(id,phase)
+                if world then
+                    local x,y=project(mapID,world,n,w)
+                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,19)
+                end
+            end
+        end
+    end
+    if self.pins then for _,pin in pairs(self.pins) do if pin.pass~=self.drawPass then pin:Hide() end end end
+end

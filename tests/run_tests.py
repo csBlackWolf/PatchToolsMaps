@@ -24,3 +24,22 @@ for client in ('forever', 'era'):
 lua = LuaRuntime()
 lua.globals().MODULE_PATH = (maps / 'DeferredPinInput.lua').as_posix()
 lua.execute((maps / 'tests' / 'deferred_pin_input.lua').read_text(encoding='utf-8'))
+
+lua = LuaRuntime()
+lua.globals().MODULE_PATH = (maps / 'TerrainGeometry.lua').as_posix()
+lua.execute((maps / 'tests' / 'terrain_geometry.lua').read_text(encoding='utf-8'))
+
+lua = LuaRuntime()
+lua.globals().MODULE_PATH = (maps / 'ZoneFollow.lua').as_posix()
+lua.execute((maps / 'tests' / 'zone_follow.lua').read_text(encoding='utf-8'))
+
+lua = LuaRuntime()
+lua.globals().MODULE_PATH = (maps / 'TramRecorder.lua').as_posix()
+lua.execute((maps / 'tests' / 'tram_recorder.lua').read_text(encoding='utf-8'))
+
+lua = LuaRuntime()
+lua.globals().MODULE_PATH = (maps / 'TramTimer.lua').as_posix()
+lua.execute((maps / 'tests' / 'tram_timer.lua').read_text(encoding='utf-8'))
+lua = LuaRuntime()
+lua.globals().MAPS_PATH = maps.as_posix() + '/'
+lua.execute((maps / 'tests' / 'transit.lua').read_text(encoding='utf-8'))

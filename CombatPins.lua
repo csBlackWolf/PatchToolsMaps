@@ -17,12 +17,38 @@ function Maps:InstallCombatPinInput()
             if rawget(object,name)==method then guard:Wrap(object,name) end
         end
     end
-    local function PreparePools()
+    local pools=setmetatable({},{__mode="k"})
+    local function PreparePools(force)
         for _,pool in pairs(self.map.pinPools or {}) do
-            for _,enumerator in ipairs({"EnumerateActive","EnumerateInactive"}) do
-                if type(pool[enumerator])=="function" then
-                    for pin in pool[enumerator](pool) do Prepare(pin) end
+            local state=pools[pool]
+            if not state then state={}; pools[pool]=state end
+            local hooked=false
+            local changed=false
+            -- Observe the individual object before Acquire returns, rather
+            -- than walking every active AND cached marker on every dirty pin.
+            -- Older pools expose only their reset callback (also called for
+            -- newly created objects); newer pools expose AddObject directly.
+            local names=type(pool.AddObject)=="function" and {"AddObject"} or {"resetFunc","resetterFunc"}
+            for _,name in ipairs(names) do
+                if type(pool[name])=="function" then
+                    hooked=true
+                    if state[name]~=pool[name] then
+                        hooksecurefunc(pool,name,function(_,pin) Prepare(pin) end)
+                        state[name]=pool[name]
+                        changed=true
+                    end
                 end
+            end
+            -- Scan existing pins once, and again after a callback replacement
+            -- or addon load. Unknown pool implementations keep the old safe
+            -- fallback until they offer a per-object callback we can observe.
+            if force or changed or not state.scanned or not hooked then
+                for _,enumerator in ipairs({"EnumerateActive","EnumerateInactive"}) do
+                    if type(pool[enumerator])=="function" then
+                        for pin in pool[enumerator](pool) do Prepare(pin) end
+                    end
+                end
+                state.scanned=true
             end
         end
     end
@@ -30,13 +56,13 @@ function Maps:InstallCombatPinInput()
         -- Blizzard copies mixin functions into derived templates before our
         -- addon loads. Replace only exact copies of the original methods.
         for _,object in pairs(_G) do Prepare(object) end
-        PreparePools()
+        PreparePools(true)
     end
     PrepareTemplates()
     local scroll=self.map.ScrollContainer
     if type(scroll.MarkCanvasDirty)=="function" then
         -- AcquirePin marks the canvas dirty before configuring mouse input.
-        hooksecurefunc(scroll,"MarkCanvasDirty",PreparePools)
+        hooksecurefunc(scroll,"MarkCanvasDirty",function() PreparePools(false) end)
     end
     local events=CreateFrame("Frame")
     events:RegisterEvent("PLAYER_REGEN_ENABLED")

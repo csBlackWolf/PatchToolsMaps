@@ -171,45 +171,72 @@ function Maps:OpenPlace(id)
     return true
 end
 
--- Client AreaTrigger 702, at the Stockade entrance in Stormwind.
-function Maps:UpdateStockadeEntrance()
-    local pin=self.stockadeEntrance
-    if not pin then return end
-    local mapID=self.map:GetMapID()
-    if not self.map:IsShown() or self.placeView:IsShown() or not self:UseCustomFrame()
-        or (mapID~=1453 and mapID~=1429 and mapID~=1415 and mapID~=947) then
-        pin:Hide()
-        return
+-- Surface access points. Stormwind has different city-map bounds in Era
+-- and Forever, so use the same physical canal doorway in both products.
+local dungeonDoors={
+    {id=34,zone=1453,surrounding=1429,continent=1415,north=-8784,west=835},
+    {id=36,zone=1436,continent=1415,x=.426,y=.718,name="PLACE_DEADMINES",approach=true},
+    {id=90,zone=1426,continent=1415,x=.24,y=.40,name="PLACE_GNOMEREGAN",approach=true},
+    {id=43,zone=1413,continent=1414,x=.460,y=.363,approach=true},
+    {id=389,zone=1454,surrounding=1411,continent=1414,x=.528,y=.496},
+    {id=249,zone=1445,continent=1414,x=.52,y=.76,raid=true},
+}
+
+local function DoorPosition(door,mapID,regions)
+    local x,y=door.x,door.y
+    local source=regions[door.zone]
+    if not x then
+        if not source then return end
+        x,y=ProjectWorld(source.bounds,door.north,door.west)
     end
-    local product=PatchTools.isForever and "forever" or "era"
-    local maps=self.terrainCatalog[product].maps
-    local scale=self.map.ScrollContainer:GetCanvasScale()
-    local layers=C_Map.GetMapArtLayers(mapID)
+    if mapID==door.zone then return x,y end
+    if mapID==door.surrounding then
+        local dest=regions[mapID]
+        if source and dest then
+            local b=source.bounds
+            return ProjectWorld(dest.bounds,b.north-y*(b.north-b.south),b.west-x*(b.west-b.east))
+        end
+    elseif mapID==door.continent then
+        return ProjectRect(door.zone,mapID,x,y)
+    elseif mapID==947 then
+        local wx,wy=ProjectRect(door.zone,mapID,x,y)
+        if wx then return wx,wy end
+        x,y=ProjectRect(door.zone,door.continent,x,y)
+        if x then return ProjectRect(door.continent,947,x,y) end
+    end
+end
+
+function Maps:UpdateDungeonEntrances()
+    if not self.dungeonPins then return end
+    local mapID=self.map:GetMapID()
+    local visible=self.map:IsShown() and self:UseCustomFrame() and not self.placeView:IsShown()
+    local layers=visible and C_Map.GetMapArtLayers(mapID)
     local layer=layers and layers[self:GetReadyLayerIndex() or 1]
-    if not layer then pin:Hide(); return end
-    if pin:IsShown() and pin.lastMap==mapID and pin.lastScale==scale
-        and pin.lastWidth==layer.layerWidth and pin.lastHeight==layer.layerHeight then return end
-    local region=maps[mapID] or maps[1453]
-    local x,y=ProjectWorld(region.bounds,-9023.26,892.398)
-    local overview=mapID==1415 or mapID==947
-    if overview then
-        x,y=ProjectRect(1453,mapID,x,y)
-        if not x and mapID==947 then
-            x,y=ProjectWorld(region.bounds,-9023.26,892.398)
-            x,y=ProjectRect(1453,1415,x,y)
-            if x then x,y=ProjectRect(1415,947,x,y) end
+    local regions=self.terrainCatalog[PatchTools.isForever and "forever" or "era"].maps
+    local scale=self.map.ScrollContainer:GetCanvasScale()
+    for _,door in ipairs(dungeonDoors) do
+        local pin=self.dungeonPins[door.id]
+        local overview=mapID==door.continent or mapID==947
+        if not layer or not (overview or mapID==door.zone or mapID==door.surrounding) then
+            pin:Hide()
+        elseif not pin:IsShown() or pin.lastMap~=mapID or pin.lastScale~=scale
+            or pin.lastWidth~=layer.layerWidth or pin.lastHeight~=layer.layerHeight then
+            local x,y=DoorPosition(door,mapID,regions)
+            if x and y and x>=0 and x<=1 and y>=0 and y<=1 then
+                local kind=door.raid and "raid" or door.approach and not overview and "dungeonApproach" or "dungeon"
+                if pin.entranceKind~=kind then self:ApplyEntranceIcon(pin,kind) end
+                pin:ClearAllPoints()
+                pin:SetPoint("CENTER",self.map:GetCanvas(),"TOPLEFT",x*layer.layerWidth,-y*layer.layerHeight)
+                self:SizeEntranceIcon(pin,scale,overview)
+                pin.lastMap,pin.lastScale,pin.lastWidth,pin.lastHeight=mapID,scale,layer.layerWidth,layer.layerHeight
+                pin:Show()
+            else pin:Hide() end
         end
     end
-    if not x then pin:Hide(); return end
-    pin.lastMap,pin.lastScale,pin.lastWidth,pin.lastHeight=mapID,scale,layer.layerWidth,layer.layerHeight
-    pin:ClearAllPoints()
-    pin:SetPoint("CENTER",self.map:GetCanvas(),"TOPLEFT",x*layer.layerWidth,-y*layer.layerHeight)
-    self:SizeEntranceIcon(pin,scale,overview)
-    pin:Show()
 end
 
 function Maps:UpdatePlaceAnchor()
-    self:UpdateStockadeEntrance()
+    self:UpdateDungeonEntrances()
     self:UpdateTramEntrances()
     local anchor=self.placeAnchor
     if not anchor then return end
@@ -494,18 +521,24 @@ function Maps:InstallPlaces()
     end)
     view:Hide()
     local anchor=CreateFrame("Button",nil,self.map:GetCanvas())
-    local stockade=CreateFrame("Button",nil,self.map:GetCanvas())
-    self.stockadeEntrance=stockade
-    self:ApplyEntranceIcon(stockade,"dungeon")
-    stockade:SetFrameStrata("DIALOG")
-    stockade:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+1000)
-    stockade:SetScript("OnClick",function() self:OpenPlace(34) end)
-    stockade:SetScript("OnEnter",function(button)
-        GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
-        GameTooltip:SetText(self:T(names[34]))
-        GameTooltip:Show()
-    end)
-    stockade:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    self.dungeonPins={}
+    for _,door in ipairs(dungeonDoors) do
+        local pin=CreateFrame("Button",nil,self.map:GetCanvas())
+        self.dungeonPins[door.id]=pin
+        pin:SetFrameStrata("DIALOG")
+        pin:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+1000)
+        pin:SetScript("OnEnter",function(button)
+            GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
+            GameTooltip:SetText(self:T(door.name or names[door.id]))
+            GameTooltip:Show()
+        end)
+        pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
+        pin:SetScript("OnClick",function()
+            if self:GetPlaces()[door.id] then self:OpenPlace(door.id)
+            elseif self.map:GetMapID()~=door.zone and not InCombatLockdown() then self.map:SetMapID(door.zone) end
+        end)
+        pin:Hide()
+    end
     self.placeAnchor=anchor
     self:ApplyEntranceIcon(anchor,PatchTools.isForever and "dungeonApproach" or "passage")
     anchor:SetScript("OnClick",function()

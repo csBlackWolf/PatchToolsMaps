@@ -1,7 +1,8 @@
 local _, Maps = ...
 _G.PatchToolsMaps = Maps
-Maps.version = "0.4.0-terrain.30"
+Maps.version = "0.4.0-terrain.31"
 local en = {
+    PLACE_DEADMINES="The Deadmines", PLACE_GNOMEREGAN="Gnomeregan",
     QUICK_MENU="Map quick menu",
     CENTER_ZOOM="Center on player when zooming",
     FOLLOW_VIEW="Follow player until map is dragged",
@@ -75,6 +76,7 @@ local en = {
     COMBAT="Protected map window changes wait until combat ends.",
 }
 local de = {
+    PLACE_DEADMINES="Die Todesminen", PLACE_GNOMEREGAN="Gnomeregan",
     QUICK_MENU="Karten-Schnellmenü",
     CENTER_ZOOM="Beim Zoomen auf den Spieler zentrieren",
     FOLLOW_VIEW="Spieler folgen bis zum Verschieben der Karte",

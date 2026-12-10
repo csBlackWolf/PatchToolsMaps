@@ -2172,13 +2172,28 @@ do
     UIDROPDOWNMENU_MENU_VALUE=nil
     map.GetMapID=function() return 1453 end
     Maps:UpdatePlaceAnchor()
-    assert(Maps.stockadeEntrance:IsShown())
-    Maps.stockadeEntrance.scripts.OnClick()
+    assert(Maps.dungeonPins[34]:IsShown())
+    local door=Maps.dungeonPins[34].points[1]
+    local art=C_Map.GetMapArtLayers(1453)[1]
+    local x,y=door[4]/art.layerWidth,-door[5]/art.layerHeight
+    local expectedX,expectedY=era and .406 or .511,era and .564 or .680
+    assert(math.abs(x-expectedX)<.003 and math.abs(y-expectedY)<.003,"Stockade canal approach")
+    Maps.dungeonPins[34].scripts.OnClick()
     assert(view.placeID==34 and view:IsShown())
     Maps:ClosePlace()
     map.GetMapID=function() return 1455 end
     Maps:UpdatePlaceAnchor()
-    assert(not Maps.stockadeEntrance:IsShown())
+    assert(not Maps.dungeonPins[34]:IsShown())
+    for _,entry in ipairs({{1436,36,.426,.718},{1426,90,.24,.40}}) do
+        map.GetMapID=function() return entry[1] end
+        Maps:UpdatePlaceAnchor()
+        local pin=Maps.dungeonPins[entry[2]]
+        local point=pin.points[1]
+        assert(pin:IsShown() and pin.entranceKind=="dungeonApproach")
+        assert(point[4]==entry[3]*art.layerWidth and point[5]==-entry[4]*art.layerHeight)
+    end
+    map.GetMapID=function() return 1455 end
+    Maps:UpdatePlaceAnchor()
     local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==9 and entries[9].hasArrow)
     entries[8].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
     -- Raw tram XY needs a quarter-turn into the vertical WMO preview.

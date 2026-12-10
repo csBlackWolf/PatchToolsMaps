@@ -135,6 +135,80 @@ local function positiveScale(value)
         and value>0 and value<math.huge
 end
 
+-- Only plain coordinates on the player's displayed zone can drive the viewport.
+function Maps:PlayerZoomPosition(scroll)
+    if self.followPaused or InCombatLockdown() or not self.map:IsShown()
+        or (PatchTools.isForever and not self.pinInputGuard)
+        or (self.placeView and self.placeView:IsShown())
+        or self.map:IsProtected() or scroll:IsProtected() or self.map:GetCanvas():IsProtected()
+        or not C_Map or type(C_Map.GetPlayerMapPosition)~="function" then return end
+    local id=self.map:GetMapID()
+    if not id or id~=self:GetPlayerMapID() then return end
+    local position=C_Map.GetPlayerMapPosition(id,"player")
+    if not position then return end
+    local x,y=position:GetXY()
+    if issecretvalue and (issecretvalue(x) or issecretvalue(y)) then return end
+    if type(x)=="number" and type(y)=="number" and x>=0 and x<=1 and y>=0 and y<=1 then return x,y end
+end
+
+local function setPlayerPan(maps,scroll,x,y)
+    -- SetPanTarget stores raw coordinates. Keep the viewport inside the map
+    -- when the player approaches an edge.
+    if type(scroll.scrollXExtentsMin)=="number" and type(scroll.scrollXExtentsMax)=="number" then
+        x=math.max(scroll.scrollXExtentsMin,math.min(scroll.scrollXExtentsMax,x))
+    end
+    if type(scroll.scrollYExtentsMin)=="number" and type(scroll.scrollYExtentsMax)=="number" then
+        y=math.max(scroll.scrollYExtentsMin,math.min(scroll.scrollYExtentsMax,y))
+    end
+    maps:CallMapFunction(scroll.SetPanTarget,scroll,x,y)
+end
+
+function Maps:InstallPlayerPan(scroll)
+    local downX,downY,elapsed
+    local function CheckDrag()
+        if downX then
+            local x,y=GetCursorPosition()
+            if math.abs(x-downX)>4 or math.abs(y-downY)>4 then
+                self.followPaused=true
+                downX,downY=nil,nil
+            end
+        end
+    end
+    scroll:HookScript("OnMouseDown",function(_,button)
+        if button=="LeftButton" and (self.db.followPlayer or self.db.centerOnZoom) then
+            downX,downY=GetCursorPosition()
+        end
+    end)
+    scroll:HookScript("OnMouseUp",function(_,button)
+        if button=="LeftButton" then CheckDrag(); downX,downY=nil,nil end
+    end)
+    self.map:HookScript("OnHide",function()
+        self.followPaused,self.followLastX=nil,nil
+        downX,downY=nil,nil
+    end)
+    -- A child frame stops ticking when the map is closed.
+    local driver=CreateFrame("Frame",nil,scroll)
+    elapsed=0
+    driver:SetScript("OnUpdate",function(_,dt)
+        if downX then CheckDrag(); return end
+        if not self.db.followPlayer or self.followPaused then return end
+        elapsed=elapsed+dt
+        if elapsed<.15 then return end
+        elapsed=0
+        local first=scroll.zoomLevels and scroll.zoomLevels[1]
+        if not first or InCombatLockdown() then return end
+        local scale=scroll:GetCanvasScale()
+        if not positiveScale(scale) or scale<=first.scale+.000001 then self.followLastX=nil; return end
+        local x,y=self:PlayerZoomPosition(scroll)
+        if not x then self.followLastX=nil; return end
+        local id=self.map:GetMapID()
+        if self.followLastX==x and self.followLastY==y and self.followMap==id and self.followScale==scale then return end
+        self.followLastX,self.followLastY,self.followMap,self.followScale=x,y,id,scale
+        setPlayerPan(self,scroll,x,y)
+    end)
+    self.playerPanDriver=driver
+end
+
 function Maps:RememberZoom(scroll)
     self.zoomRestoreTicket=nil
     if not self.db.rememberZoom or (PatchTools.isForever and not self.pinInputGuard) then return end
@@ -178,7 +252,9 @@ function Maps:QueueRememberedZoom()
         local target=math.max(first.scale,math.min(first.scale*ratio,maximum*(self.db.extendedZoom and 4 or 1)))
         if math.abs(target-scroll:GetCanvasScale())<.000001 then return end
         local x,y=scroll:GetNormalizedHorizontalScroll(),scroll:GetNormalizedVerticalScroll()
-        self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,x or .5,y or .5)
+        local px,py
+        if self.db.centerOnZoom or self.db.followPlayer then px,py=self:PlayerZoomPosition(scroll) end
+        self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,px or x or .5,py or y or .5,px~=nil)
         self.extraZoomScale=self.db.extendedZoom and target>first.scale and target or nil
     end)
 end
@@ -186,6 +262,7 @@ end
 function Maps:InstallZoom(scroll)
     if not scroll or type(scroll.OnMouseWheel) ~= "function"
         or type(scroll.InstantPanAndZoom) ~= "function" then return end
+    self:InstallPlayerPan(scroll)
     self:InstallScrollSecurityHooks(scroll)
     self.zoomDiagnostics={calls=0,reason="ready"}
     -- Registering a script alone does not guarantee the frame receives wheels.
@@ -207,7 +284,14 @@ function Maps:InstallZoom(scroll)
             diagnostic.target,diagnostic.after=nil,nil
             return
         end
-        if not self.db.extendedZoom then diagnostic.reason="disabled"; return end
+        if not self.db.extendedZoom then
+            diagnostic.reason="disabled"
+            if self.db.centerOnZoom and delta>0 then
+                local x,y=self:PlayerZoomPosition(scroll)
+                if x then setPlayerPan(self,scroll,x,y) end
+            end
+            return
+        end
         local foreverZoom=PatchTools and PatchTools.isForever and self.pinInputGuard
             and not self.map:IsProtected() and not scroll:IsProtected()
         if not self:CanUseMapInCombat() and not foreverZoom then diagnostic.reason="combat-protected"; return end
@@ -244,7 +328,9 @@ function Maps:InstallZoom(scroll)
         end
         diagnostic.reason,diagnostic.target="applied",target
         self.extraZoomScale = target > minimum + .000001 and target or nil
-        self:CallMapFunction(scroll.InstantPanAndZoom, scroll, target, x, y)
+        local px,py
+        if target>minimum and (self.db.centerOnZoom or self.db.followPlayer) then px,py=self:PlayerZoomPosition(scroll) end
+        self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,px or x,py or y,px~=nil)
         diagnostic.after=scroll:GetCanvasScale()
     end)
     scroll:HookScript("OnMouseWheel",function() self:RememberZoom(scroll) end)

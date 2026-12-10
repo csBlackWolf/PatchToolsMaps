@@ -728,7 +728,7 @@ else
 end
 
 do
-    assert(Maps.db.rememberZoom==false)
+    assert(Maps.db.rememberZoom==true)
     Maps.db.rememberZoom=true
     local oldGuard=Maps.pinInputGuard
     if not era then Maps.pinInputGuard={} end
@@ -746,6 +746,29 @@ do
     Maps:QueueRememberedZoom()
     assert(scroll.currentScale==2)
     Maps.db.extendedZoom=true
+    local previousBest,previousPosition=C_Map.GetBestMapForUnit,C_Map.GetPlayerMapPosition
+    local prevPan=scroll.SetPanTarget
+    local playerX,calls=.6,0
+    C_Map.GetBestMapForUnit=function() return map:GetMapID() end
+    C_Map.GetPlayerMapPosition=function() return {GetXY=function() return playerX,.4 end} end
+    scroll.SetPanTarget=function(_,x,y) assert(x==playerX and y==.4); calls=calls+1 end
+    Maps.db.centerOnZoom=true
+    Wheel(1); assert(scroll.panX==playerX and scroll.panY==.4)
+    Maps.db.followPlayer=true
+    local function Tick() Maps.playerPanDriver.scripts.OnUpdate(nil,.2) end
+    Tick(); Tick(); assert(calls==1)
+    playerX=.65; Tick(); assert(calls==2)
+    scroll.scripts.OnMouseDown(scroll,"LeftButton"); scroll.scripts.OnMouseUp(scroll,"LeftButton")
+    assert(not Maps.followPaused)
+    scroll.scripts.OnMouseDown(scroll,"LeftButton"); cursorX=cursorX+12
+    scroll.scripts.OnMouseUp(scroll,"LeftButton"); playerX=.7; Tick(); assert(Maps.followPaused and calls==2)
+    map:Hide(); map:Show(); Tick(); assert(not Maps.followPaused and calls==3)
+    combat=true; playerX=.8; Tick(); assert(calls==3); combat=false
+    C_Map.GetBestMapForUnit=function() return -1 end
+    Tick(); assert(calls==3)
+    C_Map.GetBestMapForUnit,C_Map.GetPlayerMapPosition=previousBest,previousPosition
+    scroll.SetPanTarget=prevPan
+    Maps.db.followPlayer,Maps.db.centerOnZoom=false,false
     Maps.pinInputGuard=oldGuard
     Maps.db.rememberZoom=false; Maps:ClearExtraZoom()
 end
@@ -1966,8 +1989,8 @@ do
     } end
     scroll.zoomLevels={{scale=1,layerIndex=1},{scale=2.14,layerIndex=1}}
     scroll.currentScale=1
-    local tooltipText=Maps.mapActions["PatchToolsMaps.terrain"].options.tooltip()
-    assert(tooltipText:match("^[^\n]+")==(GetLocale()=="deDE" and "Geländeansicht" or "Terrain view"))
+    local tooltipText=Maps.mapActions["PatchToolsMaps.quick"].options.tooltip()
+    assert(tooltipText:match("^[^\n]+")==(GetLocale()=="deDE" and "Karten-Schnellmenü" or "Map quick menu"))
     assert(Maps.db.terrainPrototype~=true,'prototype must be opt-in')
     Maps:RefreshTerrain(); assert(not Maps.terrainFrame:IsShown())
     Maps.db.terrainPrototype=true
@@ -2156,8 +2179,8 @@ do
     map.GetMapID=function() return 1455 end
     Maps:UpdatePlaceAnchor()
     assert(not Maps.stockadeEntrance:IsShown())
-    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==3 and entries[3].hasArrow)
-    entries[2].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
+    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==9 and entries[9].hasArrow)
+    entries[8].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
     -- Raw tram XY needs a quarter-turn into the vertical WMO preview.
     UnitPosition=function() return 34.1,-10.1,0,369 end
     assert(Maps:GetPlayerPlaceID()=='tram')
@@ -2220,7 +2243,7 @@ do
     end
     assert(not Maps:OpenPlace('oldIronforge'),'the special approach map is restricted to Ironforge and Dun Morogh')
     local overviewEntries=OpenDropdown(Maps.placesDropdown)
-    assert(#overviewEntries==2 and overviewEntries[1].value=='tram','the approach is not offered from overview menus')
+    assert(#overviewEntries==8 and overviewEntries[7].value=='tram','the approach is not offered from overview menus')
     C_Map.GetMapRectOnMap=function() return nil end
     Maps:UpdatePlaceAnchor(); assert(not Maps.placeAnchor:IsShown(),'unknown parent projection must not guess a position')
     map.GetMapID=function() return 1426 end

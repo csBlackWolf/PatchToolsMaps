@@ -1,7 +1,12 @@
 local _, Maps = ...
 _G.PatchToolsMaps = Maps
-Maps.version = "0.4.0-terrain.29"
+Maps.version = "0.4.0-terrain.30"
 local en = {
+    QUICK_MENU="Map quick menu",
+    CENTER_ZOOM="Center on player when zooming",
+    FOLLOW_VIEW="Follow player until map is dragged",
+    QUICK_TERRAIN="Terrain details",
+    QUICK_OPTIONS="Map settings",
     TRANSIT_PINS="Show transport stops and vehicles",
     REMEMBER_ZOOM="Remember zoom per map (restore outside combat)",
     TRANSIT_SYNC="Share transport times with other PatchToolsMaps users",
@@ -45,7 +50,7 @@ local en = {
     TERRAIN_OFF="Off", TERRAIN_ZOOM="Show according to zoom", TERRAIN_ALWAYS="Always show",
     TERRAIN_START="Start blending at %d%% of native maximum zoom",
     TERRAIN_START_HINT="100% preserves the normal map up to Blizzard's maximum zoom. Lower values show details earlier; higher values show them later. The transition spans another 50 percentage points.",
-    TERRAIN_SCOPE_HINT="Uses the client's terrain and supported interior maps. Maps without matching detail imagery keep their normal display. The header map icon quickly switches details on or off.",
+    TERRAIN_SCOPE_HINT="Uses the client's terrain and supported interior maps. Maps without matching detail imagery keep their normal display. Use the map quick menu to toggle details.",
     QUICK_TRANSPARENCY="Transparency: %d%%",
     OPACITY_SHORTCUT="Right-click the area name to adjust map transparency.",
     STATE_ON="On", STATE_OFF="Off", DEATHLOG_HEATMAP="Deathlog · Heatmap: %s\nClick to toggle the heatmap.",
@@ -70,6 +75,11 @@ local en = {
     COMBAT="Protected map window changes wait until combat ends.",
 }
 local de = {
+    QUICK_MENU="Karten-Schnellmenü",
+    CENTER_ZOOM="Beim Zoomen auf den Spieler zentrieren",
+    FOLLOW_VIEW="Spieler folgen bis zum Verschieben der Karte",
+    QUICK_TERRAIN="Geländedetails",
+    QUICK_OPTIONS="Karteneinstellungen",
     TRANSIT_PINS="Haltestellen und Fahrzeuge auf der Karte anzeigen",
     REMEMBER_ZOOM="Zoom je Karte merken (außerhalb des Kampfes wiederherstellen)",
     TRANSIT_SYNC="Fahrzeiten mit anderen PatchToolsMaps-Nutzern abgleichen",
@@ -112,7 +122,7 @@ local de = {
     TERRAIN_OFF="Aus", TERRAIN_ZOOM="Ab eingestellter Zoomstufe", TERRAIN_ALWAYS="Immer anzeigen",
     TERRAIN_START="Übergang ab %d%% des normalen maximalen Zooms",
     TERRAIN_START_HINT="100% erhält die normale Karte bis zu Blizzards maximalem Zoom. Kleinere Werte zeigen Details früher, größere später. Der Übergang erstreckt sich über weitere 50 Prozentpunkte.",
-    TERRAIN_SCOPE_HINT="Nutzt Gelände- und unterstützte Innenkarten des Clients. Karten ohne passende Detaildaten behalten ihre normale Darstellung. Das Kartensymbol in der Titelleiste schaltet die Details schnell ein oder aus.",
+    TERRAIN_SCOPE_HINT="Nutzt Gelände- und unterstützte Innenkarten des Clients. Karten ohne passende Detaildaten behalten ihre normale Darstellung. Die Details lassen sich im Karten-Schnellmenü umschalten.",
     QUICK_TRANSPARENCY="Transparenz: %d%%",
     OPACITY_SHORTCUT="Rechtsklick auf den Gebietsnamen: Kartentransparenz einstellen.",
     STATE_ON="Ein", STATE_OFF="Aus", DEATHLOG_HEATMAP="Deathlog · Heatmap: %s\nKlicken, um die Heatmap umzuschalten.",

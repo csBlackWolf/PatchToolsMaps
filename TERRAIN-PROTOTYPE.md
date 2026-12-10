@@ -1,13 +1,13 @@
 # Terrain view prototype
 
-The current alpha for Classic Era and Forever is `0.4.0-terrain.29`.
+The current alpha for Classic Era and Forever is `0.4.0-terrain.30`.
 With PatchTools installed, open the world map and hover a transport stop.
 Ride a ship, zeppelin or tram through a route checkpoint, then compare the
 arrival estimate with a second client running the same alpha on the same realm
 and game flavor. Use `/ptmaps transport` to see how many routes have recent
 observations. The Detailed map options control transport pins and time sharing.
 
-Open a supported map and click the map icon in the header, or enter
+Open the header quick menu and select Terrain details, or enter
 `/ptmaps terrain`. Zoom in: the parchment remains unchanged through Blizzard's native maximum zoom.
 Above that maximum, terrain fades in gradually and becomes fully visible at
 1.5 times the native maximum (roughly two additional wheel steps). Zoom out to return to the parchment.
@@ -16,7 +16,7 @@ Map options now have General / Detailed map tabs. Details can be off, always
 visible at every zoom level, or blended in above a configurable threshold
 (25–350% of the native maximum, default 100%). The fade spans another 50
 percentage points. These modes apply to the movable modern map window.
-The header icon preserves the selected on-mode and threshold when toggling off/on.
+The quick menu preserves the selected on-mode and threshold when toggling off/on.
 
 General options also include following the player's zone (on by default).
 Only an open map displaying the previous player zone follows a zone change;

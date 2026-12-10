@@ -344,7 +344,62 @@ function Maps:FollowPlayerPlace(opening)
     end
 end
 
+function Maps:InstallQuickMenu()
+    if self.placesDropdown then return end
+    local dropdown=CreateFrame("Frame","PatchToolsMapsPlacesDropdown",self.map,"UIDropDownMenuTemplate")
+    self.placesDropdown=dropdown
+    UIDropDownMenu_Initialize(dropdown,function(_,level)
+        local places=self:GetPlaces() or {}
+        local instances=level==2 and UIDROPDOWNMENU_MENU_VALUE=="instances"
+        if level and level>1 and not instances then return end
+        if not instances then
+            local function Entry(label,callback,checked,disabled)
+                local info=UIDropDownMenu_CreateInfo()
+                info.text,info.func=self:T(label),callback
+                info.notCheckable,info.checked,info.disabled=checked==nil,checked,disabled
+                UIDropDownMenu_AddButton(info,level)
+            end
+            local function Toggle(key,label,disabled)
+                Entry(label,function()
+                    self.db[key]=not self.db[key]
+                    if key=="followPlayer" then self.followPaused=nil; self.followLastX=nil end
+                    if key=="followPlayerZone" then self.zoneFollowPending=nil end
+                    self:UpdateOptions()
+                end,self.db[key],disabled)
+            end
+            local nativeOnly=PatchTools.isForever and not self.pinInputGuard
+            Toggle("rememberZoom","REMEMBER_ZOOM",nativeOnly)
+            Toggle("centerOnZoom","CENTER_ZOOM",nativeOnly)
+            Toggle("followPlayer","FOLLOW_VIEW",nativeOnly)
+            Toggle("followPlayerZone","FOLLOW_ZONE")
+            Entry("QUICK_TERRAIN",function() self:ToggleTerrainPrototype() end,self.db.terrainPrototype==true,not self:TerrainAvailable())
+            Entry("QUICK_OPTIONS",function() PatchTools:OpenOptions(); PatchTools:SelectOptionsPage("maps") end)
+        end
+        local choices=instances and instanceIDs or {"oldIronforge","tram"}
+        for _,id in ipairs(choices) do
+            local localAccess=id~="oldIronforge" or self.map:GetMapID()==1455 or self.map:GetMapID()==1426
+            if localAccess and places[id] then
+                local info=UIDropDownMenu_CreateInfo()
+                info.text,info.value=self:T(names[id]),id
+                info.func=function() self:OpenPlace(id) end
+                UIDropDownMenu_AddButton(info,level)
+            end
+        end
+        if not instances and next(places) then
+            local info=UIDropDownMenu_CreateInfo()
+            info.text,info.value=self:T("PLACE_INSTANCES"),"instances"
+            info.hasArrow,info.notCheckable=true,true
+            UIDropDownMenu_AddButton(info,level)
+        end
+    end)
+    self:RegisterMapAction("PatchToolsMaps.quick",{
+        icon="Interface\\Icons\\INV_Misc_Map_01",tooltip=function() return self:T("QUICK_MENU") end,
+        onClick=function(button) ToggleDropDownMenu(1,nil,dropdown,button,0,0) end,
+    })
+end
+
 function Maps:InstallPlaces()
+    self:InstallQuickMenu()
     if self.placeView or not self:GetPlaces() then return end
     local view=CreateFrame("Frame",nil,self.map.ScrollContainer)
     self.placeView=view
@@ -438,33 +493,6 @@ function Maps:InstallPlaces()
         if elapsed>=.05 then elapsed=0; self:LayoutPlaceView() end
     end)
     view:Hide()
-    local dropdown=CreateFrame("Frame","PatchToolsMapsPlacesDropdown",self.map,"UIDropDownMenuTemplate")
-    self.placesDropdown=dropdown
-    UIDropDownMenu_Initialize(dropdown,function(_,level)
-        local instances=level==2 and UIDROPDOWNMENU_MENU_VALUE=="instances"
-        if level and level>1 and not instances then return end
-        local choices=instances and instanceIDs or {"oldIronforge","tram"}
-        for _,id in ipairs(choices) do
-            local localAccess=id~="oldIronforge" or self.map:GetMapID()==1455 or self.map:GetMapID()==1426
-            if localAccess and self:GetPlaces()[id] then
-                local info=UIDropDownMenu_CreateInfo()
-                info.text,info.value=self:T(names[id]),id
-                info.func=function() self:OpenPlace(id) end
-                UIDropDownMenu_AddButton(info,level)
-            end
-        end
-        if not instances then
-            local info=UIDropDownMenu_CreateInfo()
-            info.text,info.value=self:T("PLACE_INSTANCES"),"instances"
-            info.hasArrow,info.notCheckable=true,true
-            UIDropDownMenu_AddButton(info,level)
-        end
-    end)
-    local _,placesButton=self:RegisterMapAction("PatchToolsMaps.places",{
-        icon="Interface\\Icons\\INV_Misc_Key_14",tooltip=function() return self:T("PLACE_MENU") end,
-        onClick=function(button) ToggleDropDownMenu(1,nil,dropdown,button,0,0) end,
-    })
-    if placesButton then placesButton.icon:SetAtlas("poi-door",false) end
     local anchor=CreateFrame("Button",nil,self.map:GetCanvas())
     local stockade=CreateFrame("Button",nil,self.map:GetCanvas())
     self.stockadeEntrance=stockade

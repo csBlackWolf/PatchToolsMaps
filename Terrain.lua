@@ -116,11 +116,4 @@ function Maps:InstallTerrainPrototype()
     end)
     self.map:HookScript("OnHide",function() frame:Hide() end)
     hooksecurefunc(self.map,"OnMapChanged",function() frame:Hide() end)
-    self:RegisterMapAction("PatchToolsMaps.terrain",{
-        icon="Interface\\Icons\\INV_Misc_Map_01",
-        isShown=function() return self:TerrainAvailable()~=nil end,
-        isActive=function() return self.db.terrainPrototype==true end,
-        tooltip=function() return self:T("TERRAIN_TOOLTIP") end,
-        onClick=function() self:ToggleTerrainPrototype() end,
-    })
 end

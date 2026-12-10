@@ -100,7 +100,7 @@ function Maps:Initialize()
     end
     self.windowDB=PatchToolsMapsCharacterDB
     if type(self.windowDB.scale)~="number" then self.windowDB.scale=1 end
-    for key,value in pairs({movable=true,resizable=true,extendedZoom=true,followPlayerZone=true,rememberZoom=false,mode="mist"}) do
+    for key,value in pairs({movable=true,resizable=true,extendedZoom=true,followPlayerZone=true,rememberZoom=true,centerOnZoom=false,followPlayer=false,mode="mist"}) do
         if type(self.db[key])~=type(value) then self.db[key]=value end
     end
     -- Earlier versions forced Forever to native chrome without offering a

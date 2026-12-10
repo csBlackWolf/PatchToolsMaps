@@ -25,7 +25,7 @@ function Maps:BuildOptions(parent)
         local label=parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
         label:SetPoint("LEFT",box,"RIGHT",4,0); label:SetWidth(530); label:SetJustifyH("LEFT"); label:SetText(self:T(text))
         box:SetScript("OnClick",function(b)
-            if key=="extendedZoom" and PatchTools.isForever and not self.pinInputGuard then return end
+            if (key=="extendedZoom" or key=="rememberZoom") and PatchTools.isForever and not self.pinInputGuard then return end
             local value=b:GetChecked()==true
             if inverted then value=not value end
             if key=="transportSync" then self:SetTransportSync(value) else self.db[key]=value end
@@ -101,6 +101,7 @@ function Maps:BuildOptions(parent)
     end)
     Label(detail,self:T("TERRAIN_START_HINT"),-200)
     Label(detail,self:T("TERRAIN_SCOPE_HINT"),-270)
+    Check("rememberZoom","REMEMBER_ZOOM",-425,false,detail)
     Check("transportPins","TRANSIT_PINS",-350,false,detail)
     Check("transportSync","TRANSIT_SYNC",-385,false,detail)
     self.optionsUI={checks=checks,mode=mode,status=status,scale=scale,reset=reset,opacity=opacity,opacityText=opacityText,zoomHint=zoomHint,
@@ -114,10 +115,10 @@ function Maps:UpdateOptions()
     for key,box in pairs(ui.checks) do
         local value=self.db[key]
         if key=="customFrame" then value=not value end
-        if key=="extendedZoom" and PatchTools.isForever and not self.pinInputGuard then
+        if (key=="extendedZoom" or key=="rememberZoom") and PatchTools.isForever and not self.pinInputGuard then
             value=false
             box:Disable()
-        elseif key=="extendedZoom" then
+        elseif key=="extendedZoom" or key=="rememberZoom" then
             box:Enable()
         end
         box:SetChecked(value)

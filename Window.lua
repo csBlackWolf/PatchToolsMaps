@@ -227,6 +227,8 @@ function Maps:ResetWindow()
     self:ApplyWindow()
 end
 function Maps:ResetMap()
+    self.windowDB.zoomByMap=nil
+    self.zoomRestoreTicket=nil
     self.closeAfterReset=self.map and self.map:IsShown() or nil
     self:ClearExtraZoom()
     self.resizing,self.resizeView=nil,nil
@@ -341,12 +343,13 @@ function Maps:InstallWindow(map)
         end)
     end)
     grip:SetScript("OnMouseUp",function() self:FinishResize() end)
-    map:HookScript("OnHide",function() Stop(); self:FinishResize(); self:ClearExtraZoom() end)
+    map:HookScript("OnHide",function() self.zoomRestoreTicket=nil; Stop(); self:FinishResize(); self:ClearExtraZoom() end)
     map:HookScript("OnShow",function()
         C_Timer.After(0,function()
             if map:IsShown() then
                 self:Refresh()
                 if self.foreverFrame then self:QueueForeverViewportRefresh() end
+                self:QueueRememberedZoom()
             end
         end)
     end)

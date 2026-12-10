@@ -727,6 +727,29 @@ else
     assert(scroll.zoomLevels==levels)
 end
 
+do
+    assert(Maps.db.rememberZoom==false)
+    Maps.db.rememberZoom=true
+    local oldGuard=Maps.pinInputGuard
+    if not era then Maps.pinInputGuard={} end
+    scroll.currentScale=2; Maps:ClearExtraZoom()
+    Wheel(1)
+    local ratio=Maps.windowDB.zoomByMap[map:GetMapID()]
+    assert(ratio==2.5)
+    map:Hide(); scroll.currentScale=1; map:Show()
+    assert(scroll.currentScale==2.5)
+    combat=true
+    map:Hide(); scroll.currentScale=1; map:Show()
+    assert(scroll.currentScale==1 and Maps.windowDB.zoomByMap[map:GetMapID()]==ratio)
+    combat=false
+    Maps.db.extendedZoom=false
+    Maps:QueueRememberedZoom()
+    assert(scroll.currentScale==2)
+    Maps.db.extendedZoom=true
+    Maps.pinInputGuard=oldGuard
+    Maps.db.rememberZoom=false; Maps:ClearExtraZoom()
+end
+
 scroll.currentScale=2
 map.protected=true; combat=true; local secureBefore=secureCalls
 Wheel(1); assert(secureCalls==secureBefore and scroll.currentScale==2)

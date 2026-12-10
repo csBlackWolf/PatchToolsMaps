@@ -67,10 +67,11 @@ function Maps:Attach()
     for _,method in ipairs({"OnMapChanged","OnCanvasSizeChanged"}) do
         if type(self.map[method])=="function" then hooksecurefunc(self.map,method,Reveal) end
     end
-    if self.customFrame and type(self.map.OnMapChanged)=="function" then
+    if type(self.map.OnMapChanged)=="function" then
         hooksecurefunc(self.map,"OnMapChanged",function()
             C_Timer.After(0,function()
-                if self:UseCustomFrame() and self.map:IsShown() then self:Refresh() end
+                if self.customFrame and self:UseCustomFrame() and self.map:IsShown() then self:Refresh() end
+                self:QueueRememberedZoom()
             end)
         end)
     end
@@ -84,7 +85,7 @@ function Maps:Attach()
             if layer and layer~=lastLayer then lastLayer=layer; Reveal() end
         end)
     end
-    if self.map:IsShown() then self:Refresh(true) end
+    if self.map:IsShown() then self:Refresh(true); self:QueueRememberedZoom() end
 end
 function Maps:Initialize()
     if self.initialized then return end
@@ -99,7 +100,7 @@ function Maps:Initialize()
     end
     self.windowDB=PatchToolsMapsCharacterDB
     if type(self.windowDB.scale)~="number" then self.windowDB.scale=1 end
-    for key,value in pairs({movable=true,resizable=true,extendedZoom=true,followPlayerZone=true,mode="mist"}) do
+    for key,value in pairs({movable=true,resizable=true,extendedZoom=true,followPlayerZone=true,rememberZoom=false,mode="mist"}) do
         if type(self.db[key])~=type(value) then self.db[key]=value end
     end
     -- Earlier versions forced Forever to native chrome without offering a

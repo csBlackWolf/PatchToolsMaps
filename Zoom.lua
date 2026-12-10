@@ -130,6 +130,59 @@ function Maps:InstallScrollSecurityHooks(scroll)
     end
 end
 
+local function positiveScale(value)
+    return not (issecretvalue and issecretvalue(value)) and type(value)=="number"
+        and value>0 and value<math.huge
+end
+
+function Maps:RememberZoom(scroll)
+    self.zoomRestoreTicket=nil
+    if not self.db.rememberZoom or (PatchTools.isForever and not self.pinInputGuard) then return end
+    local id=self.map:GetMapID()
+    local first=scroll.zoomLevels and scroll.zoomLevels[1]
+    if not id or not first or not positiveScale(first.scale) then return end
+    local scale=self.zoomDiagnostics.reason=="applied" and self.zoomDiagnostics.target
+    if not positiveScale(scale) then
+        scale=scroll.targetScale
+        if not positiveScale(scale) then scale=scroll:GetCanvasScale() end
+    end
+    if not positiveScale(scale) then return end
+    local saved=self.windowDB.zoomByMap
+    if type(saved)~="table" then saved={}; self.windowDB.zoomByMap=saved end
+    saved[id]=scale/first.scale
+end
+
+function Maps:QueueRememberedZoom()
+    self.zoomRestoreTicket=nil
+    local saved=self.windowDB.zoomByMap
+    if not self.db.rememberZoom or type(saved)~="table" or InCombatLockdown()
+        or not self.map:IsShown() then return end
+    local id=self.map:GetMapID()
+    local ratio=saved[id]
+    if not positiveScale(ratio) then return end
+    local ticket={}
+    self.zoomRestoreTicket=ticket
+    C_Timer.After(0,function()
+        if self.zoomRestoreTicket~=ticket then return end
+        self.zoomRestoreTicket=nil
+        if not self.db.rememberZoom or InCombatLockdown() or not self.map:IsShown()
+            or self.map:GetMapID()~=id or self.resetViewPending
+            or (self.placeView and self.placeView:IsShown()) then return end
+        if PatchTools.isForever and not self.pinInputGuard then return end
+        local scroll=self.map.ScrollContainer
+        if self.map:IsProtected() or scroll:IsProtected() or self.map:GetCanvas():IsProtected() then return end
+        local first=scroll.zoomLevels and scroll.zoomLevels[1]
+        if not first or not positiveScale(first.scale) then return end
+        local maximum=scroll:GetScaleForMaxZoom()
+        if not positiveScale(maximum) then return end
+        local target=math.max(first.scale,math.min(first.scale*ratio,maximum*(self.db.extendedZoom and 4 or 1)))
+        if math.abs(target-scroll:GetCanvasScale())<.000001 then return end
+        local x,y=scroll:GetNormalizedHorizontalScroll(),scroll:GetNormalizedVerticalScroll()
+        self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,x or .5,y or .5)
+        self.extraZoomScale=self.db.extendedZoom and target>first.scale and target or nil
+    end)
+end
+
 function Maps:InstallZoom(scroll)
     if not scroll or type(scroll.OnMouseWheel) ~= "function"
         or type(scroll.InstantPanAndZoom) ~= "function" then return end
@@ -194,6 +247,7 @@ function Maps:InstallZoom(scroll)
         self:CallMapFunction(scroll.InstantPanAndZoom, scroll, target, x, y)
         diagnostic.after=scroll:GetCanvasScale()
     end)
+    scroll:HookScript("OnMouseWheel",function() self:RememberZoom(scroll) end)
 end
 
 function Maps:ZoomSettingsChanged()

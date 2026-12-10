@@ -1,8 +1,9 @@
 local _, Maps = ...
 _G.PatchToolsMaps = Maps
-Maps.version = "0.4.0-terrain.28"
+Maps.version = "0.4.0-terrain.29"
 local en = {
     TRANSIT_PINS="Show transport stops and vehicles",
+    REMEMBER_ZOOM="Remember zoom per map (restore outside combat)",
     TRANSIT_SYNC="Share transport times with other PatchToolsMaps users",
     TRANSIT_TRAM="Tram",
     TRANSIT_DEPART="Departure ~%d:%02d",
@@ -70,6 +71,7 @@ local en = {
 }
 local de = {
     TRANSIT_PINS="Haltestellen und Fahrzeuge auf der Karte anzeigen",
+    REMEMBER_ZOOM="Zoom je Karte merken (außerhalb des Kampfes wiederherstellen)",
     TRANSIT_SYNC="Fahrzeiten mit anderen PatchToolsMaps-Nutzern abgleichen",
     TRANSIT_TRAM="Tiefenbahn",
     TRANSIT_DEPART="Abfahrt in ca. %d:%02d",

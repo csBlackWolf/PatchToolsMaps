@@ -1,7 +1,17 @@
 local _, Maps = ...
-local names={oldIronforge="PLACE_OLD_IF",tram="PLACE_TRAM",
+local names={gnomerApproach="PLACE_GNOMER_ACCESS",oldIronforge="PLACE_OLD_IF",tram="PLACE_TRAM",
     [34]="PLACE_STOCKADES",[43]="PLACE_WAILING",[249]="PLACE_ONYXIA",[389]="PLACE_RAGEFIRE",[3065]="PLACE_IF_DUNGEON"}
 local instanceIDs={34,43,249,389,3065}
+-- World positions of the two instanceportal.m2 models in WMO 109593.
+local gnomerPortals={
+    {name="PLACE_GNOMER_MAIN",north=-5162.7167,west=930.7570},
+    {name="PLACE_GNOMER_WORKSHOP",north=-4858.4037,west=776.0722},
+}
+local function CanBrowsePlace(id,mapID)
+    if id=="gnomerApproach" then return mapID==1426 end
+    if id=="oldIronforge" then return mapID==1455 or mapID==1426 end
+    return true
+end
 -- User-measured portal positions, separately in Azeroth and tram world space.
 local tramStops={
     {mapID=1453,name="PLACE_STORMWIND",north=-8351.7001953125,west=521.5,tramNorth=70.099998474121,tramWest=2491},
@@ -57,6 +67,17 @@ function Maps:LayoutPlaceView()
             local x,y=ProjectWorld(view.data.bounds,-stop.tramWest,stop.tramNorth)
             button:ClearAllPoints(); button:SetPoint("CENTER",view.canvas,"TOPLEFT",x*1002,-y*668)
             self:SizeEntranceIcon(button,scale)
+        end
+    end
+    for i,portal in ipairs(gnomerPortals) do
+        local pin=view.gnomerPortals[i]
+        pin:SetShown(view.placeID=="gnomerApproach")
+        if view.placeID=="gnomerApproach" and view.layoutKey~=pin.layoutKey then
+            local x,y=ProjectWorld(view.data.bounds,portal.north,portal.west)
+            pin:ClearAllPoints()
+            pin:SetPoint("CENTER",view.canvas,"TOPLEFT",x*1002,-y*668)
+            self:SizeEntranceIcon(pin,scale)
+            pin.layoutKey=view.layoutKey
         end
     end
     view.dungeonEntrance:Hide()
@@ -149,7 +170,7 @@ function Maps:OpenPlace(id)
     local data=places and places[id]
     local view=self.placeView
     if not data or not view or not self:UseCustomFrame() then return false end
-    if id=="oldIronforge" and self.map:GetMapID()~=1455 and self.map:GetMapID()~=1426 then return false end
+    if not CanBrowsePlace(id,self.map:GetMapID()) then return false end
     self.autoPlaceID=nil
     view.data,view.placeID=data,id
     view.zoom,view.panX,view.panY=1,0,0
@@ -176,7 +197,7 @@ end
 local dungeonDoors={
     {id=34,zone=1453,surrounding=1429,continent=1415,north=-8784,west=835},
     {id=36,zone=1436,continent=1415,x=.426,y=.718,name="PLACE_DEADMINES",approach=true},
-    {id=90,zone=1426,continent=1415,x=.24,y=.40,name="PLACE_GNOMEREGAN",approach=true},
+    {id=90,zone=1426,continent=1415,x=.24,y=.40,name="PLACE_GNOMEREGAN",approach=true,access="gnomerApproach"},
     {id=43,zone=1413,continent=1414,x=.460,y=.363,approach=true},
     {id=389,zone=1454,surrounding=1411,continent=1414,x=.528,y=.496},
     {id=249,zone=1445,continent=1414,x=.52,y=.76,raid=true},
@@ -402,10 +423,9 @@ function Maps:InstallQuickMenu()
             Entry("QUICK_TERRAIN",function() self:ToggleTerrainPrototype() end,self.db.terrainPrototype==true,not self:TerrainAvailable())
             Entry("QUICK_OPTIONS",function() PatchTools:OpenOptions(); PatchTools:SelectOptionsPage("maps") end)
         end
-        local choices=instances and instanceIDs or {"oldIronforge","tram"}
+        local choices=instances and instanceIDs or {"oldIronforge","tram","gnomerApproach"}
         for _,id in ipairs(choices) do
-            local localAccess=id~="oldIronforge" or self.map:GetMapID()==1455 or self.map:GetMapID()==1426
-            if localAccess and places[id] then
+            if places[id] and CanBrowsePlace(id,self.map:GetMapID()) then
                 local info=UIDropDownMenu_CreateInfo()
                 info.text,info.value=self:T(names[id]),id
                 info.func=function() self:OpenPlace(id) end
@@ -452,6 +472,20 @@ function Maps:InstallPlaces()
     end)
     view.dungeonEntrance:SetScript("OnLeave",function() GameTooltip:Hide() end)
     view.dungeonEntrance:Hide()
+    view.gnomerPortals={}
+    for i,portal in ipairs(gnomerPortals) do
+        local pin=CreateFrame("Button",nil,view.canvas)
+        view.gnomerPortals[i]=pin
+        pin:SetFrameLevel(view.canvas:GetFrameLevel()+10)
+        self:ApplyEntranceIcon(pin,"dungeon")
+        pin:SetScript("OnEnter",function(button)
+            GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
+            GameTooltip:SetText(self:T(portal.name))
+            GameTooltip:Show()
+        end)
+        pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
+        pin:Hide()
+    end
     view.tramExits={}; self.tramEntrances={}
     for i,stop in ipairs(tramStops) do
         local entrance=CreateFrame("Button",nil,self.map:GetCanvas())
@@ -534,7 +568,8 @@ function Maps:InstallPlaces()
         end)
         pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
         pin:SetScript("OnClick",function()
-            if self:GetPlaces()[door.id] then self:OpenPlace(door.id)
+            if door.access and self.map:GetMapID()==door.zone then self:OpenPlace(door.access)
+            elseif self:GetPlaces()[door.id] then self:OpenPlace(door.id)
             elseif self.map:GetMapID()~=door.zone and not InCombatLockdown() then self.map:SetMapID(door.zone) end
         end)
         pin:Hide()

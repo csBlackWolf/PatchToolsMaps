@@ -266,7 +266,7 @@ PT:SelectOptionsPage('general')
 assert(PT:SelectOptionsPage('missing')==false and PT.optionPages.general:IsShown())
 PatchToolsMapsDB={customFrame=false,foreverFrameAvailable=true,scale=1,x=.2,y=.8}
 local Maps={}
-for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','InstanceCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','Core.lua'}) do
+for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','InstanceCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','Core.lua'}) do
     assert(loadfile(MAPS_PATH..name))('PatchToolsMaps',Maps)
 end
 Event('ADDON_LOADED','PatchToolsMaps')
@@ -2192,10 +2192,31 @@ do
         assert(pin:IsShown() and pin.entranceKind=="dungeonApproach")
         assert(point[4]==entry[3]*art.layerWidth and point[5]==-entry[4]*art.layerHeight)
     end
+    Maps.dungeonPins[90].scripts.OnClick()
+    assert(view:IsShown() and view.placeID=="gnomerApproach" and #view.data.tiles==29)
+    assert(not view.dungeonEntrance:IsShown() and not Maps.dungeonPins[90]:IsShown())
+    assert(view.gnomerPortals[1]:IsShown() and view.gnomerPortals[2]:IsShown())
+    assert(view.gnomerPortals[1].points[1][5]<view.gnomerPortals[2].points[1][5])
+    UnitPosition=function() return -5162.7167,930.7570,256,0 end
+    view.scripts.OnMouseWheel(nil,1)
+    assert(view.player:IsShown() and view.zoom==1.25)
+    for _,axis in ipairs({4,5}) do
+        assert(math.abs(view.player.points[1][axis]-view.gnomerPortals[1].points[1][axis])<.001)
+    end
+    view.scripts.OnMouseDown(nil,"RightButton")
+    assert(not view:IsShown())
+    local access=OpenDropdown(Maps.placesDropdown)
+    assert(access[9].value=="gnomerApproach")
+    access[9].func()
+    assert(view.placeID=="gnomerApproach" and view.zoom==1)
+    view.back.scripts.OnClick()
+    UnitPosition=function() return 0,0,0,0 end
     map.GetMapID=function() return 1455 end
     Maps:UpdatePlaceAnchor()
+    assert(not Maps:OpenPlace("gnomerApproach"))
     local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==9 and entries[9].hasArrow)
     entries[8].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
+    assert(not view.gnomerPortals[1]:IsShown() and not view.gnomerPortals[2]:IsShown())
     -- Raw tram XY needs a quarter-turn into the vertical WMO preview.
     UnitPosition=function() return 34.1,-10.1,0,369 end
     assert(Maps:GetPlayerPlaceID()=='tram')

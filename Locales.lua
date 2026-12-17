@@ -1,7 +1,10 @@
 local _, Maps = ...
 _G.PatchToolsMaps = Maps
-Maps.version = "0.4.0-terrain.31"
+Maps.version = "0.4.0-terrain.32"
 local en = {
+    PLACE_GNOMER_ACCESS="Gnomeregan – Access Tunnels",
+    PLACE_GNOMER_MAIN="Gnomeregan – Main Entrance",
+    PLACE_GNOMER_WORKSHOP="Gnomeregan – Workshop Entrance",
     PLACE_DEADMINES="The Deadmines", PLACE_GNOMEREGAN="Gnomeregan",
     QUICK_MENU="Map quick menu",
     CENTER_ZOOM="Center on player when zooming",
@@ -76,6 +79,9 @@ local en = {
     COMBAT="Protected map window changes wait until combat ends.",
 }
 local de = {
+    PLACE_GNOMER_ACCESS="Gnomeregan – Zugangstunnel",
+    PLACE_GNOMER_MAIN="Gnomeregan – Haupteingang",
+    PLACE_GNOMER_WORKSHOP="Gnomeregan – Werkstatteingang",
     PLACE_DEADMINES="Die Todesminen", PLACE_GNOMEREGAN="Gnomeregan",
     QUICK_MENU="Karten-Schnellmenü",
     CENTER_ZOOM="Beim Zoomen auf den Spieler zentrieren",

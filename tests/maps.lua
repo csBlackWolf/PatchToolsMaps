@@ -266,7 +266,7 @@ PT:SelectOptionsPage('general')
 assert(PT:SelectOptionsPage('missing')==false and PT.optionPages.general:IsShown())
 PatchToolsMapsDB={customFrame=false,foreverFrameAvailable=true,scale=1,x=.2,y=.8}
 local Maps={}
-for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','InstanceCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransitMapUtils.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','MapTrace.lua','Core.lua'}) do
+for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransitMapUtils.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','MapTrace.lua','Core.lua'}) do
     assert(loadfile(MAPS_PATH..name))('PatchToolsMaps',Maps)
 end
 Event('ADDON_LOADED','PatchToolsMaps')
@@ -2096,6 +2096,16 @@ do
     assert(not Maps:OpenPlace('oldIronforge'))
     local view=Maps.placeView
     view.viewport:SetSize(600,400)
+    assert(not Maps:OpenPlace(3065) and not Maps:OpenPlace(34))
+    assert(#OpenDropdown(Maps.placesDropdown)==7)
+    UnitPosition=function() return 0,0,0,3065 end
+    assert(not Maps:GetPlayerPlaceID())
+    AtlasMaps={CF_HallofThanes={Module="Atlas_ClassicWoW",{"Test boss",3493}},
+        CL_TheStockade={Module="Atlas_ClassicWoW"},CL_Gnomeregan={Module="Atlas_ClassicWoW"},
+        CL_TheDeadmines={Module="Atlas_ClassicWoW"},CL_OnyxiasLair={Module="Atlas_ClassicWoW"},
+        CL_WailingCaverns={Module="Atlas_ClassicWoW"},
+        [era and "CL_RagefireChasm" or "CF_RagefireChasm"]={Module="Atlas_ClassicWoW"}}
+    AtlasMaps_NPC_DB={CF_HallofThanes={{1,3493,252,382}}}
     if not era then
         local entry=Maps.placeAnchor.points[1]
         assert(math.abs(entry[4]-layer.layerWidth*.440)<.00001 and math.abs(entry[5]+layer.layerHeight*.519)<.00001)
@@ -2103,14 +2113,27 @@ do
         Maps.placeAnchor.scripts.OnEnter(); Maps.placeAnchor.scripts.OnLeave()
         Maps.placeAnchor.scripts.OnClick()
         assert(view.placeID==3065 and view:IsShown())
+        assert(view.textures[1].texture:find("CF_HallofThanes") and not view.player:IsShown())
+        assert(view.atlasPins[1].label=="Test boss" and view.atlasPins[1]:IsShown())
+        assert(Maps:GetPlayerPlaceID()==3065)
         Maps:ClosePlace()
     end
+    local previousAPI=C_AddOns
+    C_AddOns={GetAddOnMetadata=function() return "1115649" end}
     assert(Maps:OpenPlace(34))
-    local b=view.data.bounds
-    UnitPosition=function() return (b.west+b.east)/2,-(b.north+b.south)/2,0,34 end
-    Maps:LayoutPlaceView(); assert(view.player:IsShown())
-    assert(view.player.rotation==math.pi,'player arrow follows facing')
-    assert(math.abs(view.player:GetWidth()*view.canvas:GetScale()-32)<.00001,'arrow keeps a readable size at fit zoom')
+    assert(view.textures[1].texture==[[Interface\AddOns\Atlas\Images\Atlas_ClassicWoW\CL_TheStockade]])
+    local rage=AtlasMaps.CF_RagefireChasm
+    AtlasMaps.CF_RagefireChasm=nil
+    AtlasMaps.CL_RagefireChasm={Module="Atlas_ClassicWoW"}
+    assert(Maps:OpenPlace(389)==era)
+    AtlasMaps.CF_RagefireChasm=rage
+    C_AddOns=previousAPI
+    assert(Maps:OpenPlace(34))
+    assert(view.textures[1].texture==[[Interface\AddOns\Atlas_ClassicWoW\Images\CL_TheStockade]])
+    assert(view.textures[1]:GetWidth()==668 and view.textures[1]:GetHeight()==668)
+    assert(not view.atlasPins[1] or not view.atlasPins[1]:IsShown())
+    UnitPosition=function() return 0,0,0,34 end
+    Maps:LayoutPlaceView(); assert(not view.player:IsShown())
     assert(Maps:BuildPlaceStatus():find('; world=34',1,true))
     view.scripts.OnMouseWheel(nil,1); assert(view.zoom==1.25 and scroll.currentScale==nativeScale)
     local oldX,oldY=cursorX,cursorY
@@ -2123,7 +2146,7 @@ do
     assert(view.zoom==view.maxZoom,'the instance must have a bounded useful zoom')
     view.panX,view.panY=1000000,-1000000; Maps:LayoutPlaceView()
     assert(view.panX>0 and view.panX<=900 and view.panY<0 and view.panY>=-600,'panning stops at the actual image edges')
-    assert(math.abs(view.player:GetWidth()*view.canvas:GetScale()-32)<.00001,'arrow size stays readable at maximum zoom')
+    assert(not view.player:IsShown())
     for i=1,100 do view.scripts.OnMouseWheel(nil,-1) end
     assert(view.zoom==1 and math.abs(view.panX)<.00001 and math.abs(view.panY)<.00001,
         'zooming out after a large drag must recover the centered whole map')
@@ -2148,18 +2171,14 @@ do
     UIDROPDOWNMENU_MENU_VALUE="instances"
     dropdownItems={}
     Maps.placesDropdown.dropdownInitialize(Maps.placesDropdown,2)
-    assert(#dropdownItems==(era and 4 or 5))
+    assert(#dropdownItems==(era and 6 or 7))
     for _,item in ipairs(dropdownItems) do
         item.func()
         assert(view:IsShown() and view.placeID==item.value)
-        local data=Maps:GetPlaces()[item.value]
-        local b=data.bounds
-        local n,w=(b.north+b.south)/2,(b.west+b.east)/2
-        if data.quarterTurn then n,w=w,-n end
-        UnitPosition=function() return n,w,0,item.value end
+        UnitPosition=function() return 0,0,0,item.value end
         assert(Maps:GetPlayerPlaceID()==item.value)
         Maps:LayoutPlaceView()
-        assert(view.player:IsShown())
+        assert(not view.player:IsShown() and view.data.atlasKey)
     end
     Maps:ClosePlace()
     UnitPosition=function() return 0,0,0,0 end
@@ -2187,7 +2206,8 @@ do
         assert(point[4]==entry[3]*art.layerWidth and point[5]==-entry[4]*art.layerHeight)
     end
     Maps.dungeonPins[90].scripts.OnClick()
-    assert(not view:IsShown() and not Maps:OpenPlace("gnomerApproach"))
+    assert(view:IsShown() and view.placeID==90 and not Maps:OpenPlace("gnomerApproach"))
+    Maps:ClosePlace()
     UnitPosition=function() return 0,0,0,0 end
     map.GetMapID=function() return 1455 end
     Maps:UpdatePlaceAnchor()
@@ -2358,6 +2378,7 @@ do
     map.GetMapID,map.SetMapID,UnitPosition=getMapID,setMapID,unitPosition
     IsMouseButtonDown,GetPlayerFacing,GameTooltip=mouseDown,facing,tooltip
     map:Show()
+    AtlasMaps,AtlasMaps_NPC_DB=nil,nil
     print('PASS: remote place maps, verified entrance anchor, independent pan/zoom/combat input and native map isolation.')
 end
 

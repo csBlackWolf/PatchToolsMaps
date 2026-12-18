@@ -1,6 +1,6 @@
 local _, Maps = ...
 _G.PatchToolsMaps = Maps
-Maps.version = "0.4.0-terrain.34"
+Maps.version = "0.4.0-terrain.35"
 local en = {
     PLACE_GNOMER_ACCESS="Gnomeregan – Access Tunnels",
     PLACE_GNOMER_MAIN="Gnomeregan – Main Entrance",
@@ -56,6 +56,7 @@ local en = {
     TRAM_RECORD_STATUS="Tram recordings: %d; latest: %s, %d samples, %.1f seconds.",
     TRAM_RECORD_HELP="Commands: /ptmaps tram start | stop | status",
 
+    PLACE_ATLAS_MISSING="Map requires Atlas and a matching Atlas Kalimdor & Eastern Kingdoms map.",
     PLACE_INSTANCES="Instances", PLACE_STOCKADES="The Stockade", PLACE_WAILING="Wailing Caverns",
     PLACE_ONYXIA="Onyxia's Lair", PLACE_RAGEFIRE="Ragefire Chasm",
     PLACE_IF_DUNGEON="Hall of Thanes",
@@ -149,6 +150,7 @@ local de = {
     TRAM_RECORD_IDLE="Keine Tiefenbahn-Aufzeichnung aktiv. Befehle: /ptmaps tram start | stop | status",
     TRAM_RECORD_STATUS="Tiefenbahn-Aufzeichnungen: %d; zuletzt: %s, %d Messungen, %.1f Sekunden.",
     TRAM_RECORD_HELP="Befehle: /ptmaps tram start | stop | status",
+    PLACE_ATLAS_MISSING="Karte benötigt Atlas und eine passende Karte aus Atlas Kalimdor & Eastern Kingdoms.",
     PLACE_INSTANCES="Instanzen", PLACE_STOCKADES="Verlies von Stormwind", PLACE_WAILING="Höhlen des Wehklagens",
     PLACE_ONYXIA="Onyxias Hort", PLACE_RAGEFIRE="Ragefireabgrund",
     PLACE_IF_DUNGEON="Die Halle der Thanen",

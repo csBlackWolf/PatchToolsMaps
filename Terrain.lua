@@ -41,8 +41,9 @@ function Maps:ApplyMapImageTile(texture,row)
             texture:SetVertexOffset(corner,dx,dy)
         end
     end
-    texture:SetTexture(row.id,nil,nil,"TRILINEAR")
+    local loaded=texture:SetTexture(row.id,nil,nil,"TRILINEAR")
     texture:Show()
+    return loaded
 end
 
 function Maps:RefreshTerrain()

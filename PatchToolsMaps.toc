@@ -4,10 +4,11 @@
 ## Notes: Optional world map controls for PatchTools.
 ## Notes-deDE: Optionale Weltkartenfunktionen für PatchTools.
 ## Author: Patch & Zen
-## Version: 0.4.0-terrain.34
+## Version: 0.4.0-terrain.35
 ## X-License: MIT
 ## X-Curse-Project-ID: 1761299
 ## Dependencies: PatchTools
+## OptionalDeps: Atlas, Atlas_ClassicWoW
 ## SavedVariables: PatchToolsMapsDB
 ## SavedVariablesPerCharacter: PatchToolsMapsCharacterDB
 Locales.lua
@@ -33,7 +34,6 @@ TerrainCatalog.lua
 InteriorCatalog.lua
 PlaceCatalog.lua
 GnomereganCatalog.lua
-InstanceCatalog.lua
 Terrain.lua
 EntranceIcons.lua
 Places.lua

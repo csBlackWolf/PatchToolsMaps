@@ -1,11 +1,20 @@
 # Terrain view prototype
 
-The current alpha for Classic Era and Forever is `0.4.0-terrain.34`.
+The current alpha for Classic Era and Forever is `0.4.0-terrain.35`.
 With PatchTools installed, open the world map and hover a transport stop.
 Ride a ship, zeppelin or tram through a route checkpoint, then compare the
 arrival estimate with a second client running the same alpha on the same realm
 and game flavor. Use `/ptmaps transport` to see how many routes have recent
 observations. The Detailed map options control transport pins and time sharing.
+
+Dungeon diagrams (.35) use registered Atlas maps only. Recommended for Era
+and Forever: [Atlas](https://www.curseforge.com/wow/addons/atlas) with
+[Atlas Kalimdor & Eastern Kingdoms](https://www.curseforge.com/wow/addons/atlas-classicwow).
+The Hall of Thanes requires Forever data (module v1.53.04 or newer).
+Atlas (fork) project 1115649 uses bundled image paths. Its v3.16.3 Forever
+package loads Era data, so the Hall and Forever Ragefire are unavailable.
+AtlasLoot is independent. Dungeon entrances remain visible without diagrams.
+The tram retains its own map. Only calibrated maps show live player positions.
 
 In .33 a gold anchor, windsock tower and clock station are fixed stops.
 Ships, airships and locomotives represent estimated positions only. The tram

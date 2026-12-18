@@ -1,16 +1,80 @@
 local _, Maps = ...
 local names={gnomerApproach="PLACE_GNOMER_ACCESS",oldIronforge="PLACE_OLD_IF",tram="PLACE_TRAM",
-    [34]="PLACE_STOCKADES",[43]="PLACE_WAILING",[249]="PLACE_ONYXIA",[389]="PLACE_RAGEFIRE",[3065]="PLACE_IF_DUNGEON"}
-local instanceIDs={34,43,249,389,3065}
+    [34]="PLACE_STOCKADES",[36]="PLACE_DEADMINES",[90]="PLACE_GNOMEREGAN",[43]="PLACE_WAILING",[249]="PLACE_ONYXIA",[389]="PLACE_RAGEFIRE",[3065]="PLACE_IF_DUNGEON"}
+local instanceIDs={34,36,43,90,249,389,3065}
+local atlasKeys={
+    [34]="CL_TheStockade",[36]="CL_TheDeadmines",[43]="CL_WailingCaverns",
+    [90]="CL_Gnomeregan",[249]="CL_OnyxiasLair",[389]="CL_RagefireChasm",
+    [3065]="CF_HallofThanes",
+}
+
+-- The Atlas map registry is populated by the enabled module. AtlasLoot's
+-- file references alone do not imply that any images are installed.
+local function AtlasImage(key)
+    local metadata=C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+    if metadata and tonumber(metadata("Atlas","X-Curse-Project-ID"))==1115649 then
+        return "Interface\\AddOns\\Atlas\\Images\\Atlas_ClassicWoW\\"..key
+    end
+    return "Interface\\AddOns\\Atlas_ClassicWoW\\Images\\"..key
+end
+
+local function AtlasKey(id)
+    if type(AtlasMaps)~="table" or (id==3065 and not PatchTools.isForever) then return end
+    local key=id==389 and PatchTools.isForever and "CF_RagefireChasm" or atlasKeys[id]
+    local entry=key and AtlasMaps[key]
+    if type(entry)=="table" and entry.Module=="Atlas_ClassicWoW" then return key end
+end
+
+local function InstanceTooltip(id)
+    local text=Maps:T(names[id])
+    if not AtlasKey(id) then text=text.."\n|cffaaaaaa"..Maps:T("PLACE_ATLAS_MISSING").."|r" end
+    return text
+end
+
+local function AtlasLegend(view,key)
+    local rows=key and type(AtlasMaps_NPC_DB)=="table" and AtlasMaps_NPC_DB[key]
+    local count=0
+    if type(rows)=="table" then
+        local labels={}
+        for _,entry in ipairs(AtlasMaps[key]) do
+            if type(entry)=="table" and entry[2] and type(entry[1])=="string" then labels[entry[2]]=entry[1] end
+        end
+        for _,row in ipairs(rows) do
+            if type(row)~="table" then break end
+            local x,y=row[3],row[4]
+            if labels[row[2]] and type(x)=="number" and type(y)=="number" and x>=0 and x<=512 and y>=0 and y<=512 then
+                count=count+1
+                local pin=view.atlasPins[count]
+                if not pin then
+                    pin=CreateFrame("Frame",nil,view.canvas)
+                    view.atlasPins[count]=pin
+                    pin:SetSize(26,26)
+                    if pin.SetMouseMotionEnabled then pin:SetMouseMotionEnabled(true)
+                    elseif pin.EnableMouseMotion then pin:EnableMouseMotion(true) end
+                    pin:SetScript("OnEnter",function(button)
+                        GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
+                        GameTooltip:SetText(button.label,1,1,1,1,true)
+                        GameTooltip:Show()
+                    end)
+                    pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
+                    pin.mark=pin:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+                    pin.mark:SetPoint("CENTER")
+                end
+                pin:ClearAllPoints()
+                pin:SetPoint("CENTER",view.canvas,"TOPLEFT",167+668*x/512,-668*y/512)
+                pin.label=labels[row[2]]
+                pin.mark:SetText(AtlasMaps[key].DynamicMarkers and tostring(row[1]) or "")
+                pin:Show()
+            end
+        end
+    end
+    for i=count+1,#view.atlasPins do view.atlasPins[i]:Hide() end
+end
 -- World positions of the two instanceportal.m2 models in WMO 109593.
 local gnomerPortals={
     {name="PLACE_GNOMER_MAIN",north=-5162.7167,west=930.7570},
     {name="PLACE_GNOMER_WORKSHOP",north=-4858.4037,west=776.0722},
 }
--- Keep the approach maps dormant until their navigation is ready.
-local function CanBrowsePlace(id)
-    return id=="tram" or type(id)=="number"
-end
 -- User-measured portal positions, separately in Azeroth and tram world space.
 local tramStops={
     {mapID=1453,name="PLACE_STORMWIND",north=-8351.7001953125,west=521.5,tramNorth=70.099998474121,tramWest=2491},
@@ -166,25 +230,33 @@ end
 
 function Maps:OpenPlace(id)
     local places=self:GetPlaces()
-    local data=places and places[id]
+    local key=AtlasKey(id)
+    local data=key and {atlasKey=key} or (id=="tram" and places and places.tram)
     local view=self.placeView
     if not data or not view or not self:UseCustomFrame() then return false end
-    if not CanBrowsePlace(id) then return false end
     self.autoPlaceID=nil
     view.data,view.placeID=data,id
     view.zoom,view.panX,view.panY=1,0,0
     view.maxZoom=id=="tram" and 16 or 4
-    view.title:SetText(self:T(names[id] or id))
-    local plan=self.TerrainGeometry.Plan(data.tiles,data.bounds,1002,668)
+    view.title:SetText(self:T(names[id] or id)..(key and " · Atlas" or ""))
+    -- Square Atlas diagrams have no world transform. Never project the player.
+    local plan
+    if key then
+        plan={{id=AtlasImage(key),
+            x=167,y=0,width=668,height=668,u0=0,u1=1,v0=0,v1=1}}
+    else
+        plan=self.TerrainGeometry.Plan(data.tiles,data.bounds,1002,668)
+    end
     local bounds={left=math.huge,right=-math.huge,top=math.huge,bottom=-math.huge}
     for i,row in ipairs(plan) do
         bounds.left=math.min(bounds.left,row.x); bounds.right=math.max(bounds.right,row.x+row.width)
         bounds.top=math.min(bounds.top,row.y); bounds.bottom=math.max(bounds.bottom,row.y+row.height)
         local texture=view.textures[i]
         if not texture then texture=view.canvas:CreateTexture(nil,"ARTWORK"); view.textures[i]=texture end
-        self:ApplyMapImageTile(texture,row)
+        if self:ApplyMapImageTile(texture,row)==false then self:ClosePlace(); return false end
     end
     if #plan==0 then self:ClosePlace(); return false end
+    AtlasLegend(view,key)
     view.contentBounds=bounds
     for i=#plan+1,#view.textures do view.textures[i]:Hide() end
     view:Show(); self:LayoutPlaceView(); self:UpdatePlaceAnchor()
@@ -263,7 +335,7 @@ function Maps:UpdatePlaceAnchor()
     local mapID=self.map:GetMapID()
     local overview=mapID==1415 or mapID==947
     local x,y=self:GetPlaceAnchorPosition(mapID)
-    local wanted=not not (x and PatchTools.isForever and self:GetPlaces()[3065] and self.map:IsShown() and self:UseCustomFrame()
+    local wanted=not not (x and PatchTools.isForever and self.map:IsShown() and self:UseCustomFrame()
         and not self.placeView:IsShown())
     anchor:SetShown(wanted)
     if not wanted then return end
@@ -370,8 +442,7 @@ function Maps:GetPlayerPlaceID()
         worldID=select(8,GetInstanceInfo())
     end
     if worldID==369 then return "tram" end
-    local places=self:GetPlaces()
-    if places and places[worldID] then return worldID end
+    if AtlasKey(worldID) then return worldID end
 end
 
 function Maps:FollowPlayerPlace(opening)
@@ -421,14 +492,16 @@ function Maps:InstallQuickMenu()
         end
         local choices=instances and instanceIDs or {"tram"}
         for _,id in ipairs(choices) do
-            if places[id] and CanBrowsePlace(id) then
+            if (id=="tram" and places.tram) or AtlasKey(id) then
                 local info=UIDropDownMenu_CreateInfo()
                 info.text,info.value=self:T(names[id]),id
                 info.func=function() self:OpenPlace(id) end
                 UIDropDownMenu_AddButton(info,level)
             end
         end
-        if not instances and next(places) then
+        local hasMap=false
+        for _,id in ipairs(instanceIDs) do if AtlasKey(id) then hasMap=true; break end end
+        if not instances and hasMap then
             local info=UIDropDownMenu_CreateInfo()
             info.text,info.value=self:T("PLACE_INSTANCES"),"instances"
             info.hasArrow,info.notCheckable=true,true
@@ -454,6 +527,7 @@ function Maps:InstallPlaces()
     view.viewport:SetClipsChildren(true)
     view.canvas=CreateFrame("Frame",nil,view.viewport); view.canvas:SetSize(1002,668)
     view.textures={}
+    view.atlasPins={}
     local playerLayer=CreateFrame("Frame",nil,view.canvas)
     playerLayer:SetAllPoints(view.canvas); playerLayer:SetFrameLevel(view.canvas:GetFrameLevel()+30)
     view.player=playerLayer:CreateTexture(nil,"OVERLAY")
@@ -464,7 +538,7 @@ function Maps:InstallPlaces()
     view.dungeonEntrance:SetScript("OnClick",function() self:OpenPlace(3065) end)
     view.dungeonEntrance:SetScript("OnEnter",function(button)
         GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
-        GameTooltip:SetText(self:T("PLACE_IF_DUNGEON"),1,1,1,1,true); GameTooltip:Show()
+        GameTooltip:SetText(InstanceTooltip(3065),1,1,1,1,true); GameTooltip:Show()
     end)
     view.dungeonEntrance:SetScript("OnLeave",function() GameTooltip:Hide() end)
     view.dungeonEntrance:Hide()
@@ -559,22 +633,25 @@ function Maps:InstallPlaces()
         pin:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+1000)
         pin:SetScript("OnEnter",function(button)
             GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
-            GameTooltip:SetText(self:T(door.name or names[door.id]))
+            GameTooltip:SetText(InstanceTooltip(door.id))
             GameTooltip:Show()
         end)
         pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
         pin:SetScript("OnClick",function()
-            if self:GetPlaces()[door.id] then self:OpenPlace(door.id)
+            if AtlasKey(door.id) then self:OpenPlace(door.id)
             elseif self.map:GetMapID()~=door.zone and not InCombatLockdown() then self.map:SetMapID(door.zone) end
         end)
         pin:Hide()
     end
     self.placeAnchor=anchor
     self:ApplyEntranceIcon(anchor,"dungeon")
-    anchor:SetScript("OnClick",function() self:OpenPlace(3065) end)
+    anchor:SetScript("OnClick",function()
+        if AtlasKey(3065) then self:OpenPlace(3065)
+        elseif self.map:GetMapID()~=1455 and not InCombatLockdown() then self.map:SetMapID(1455) end
+    end)
     anchor:SetScript("OnEnter",function()
         GameTooltip:SetOwner(anchor,"ANCHOR_RIGHT")
-        GameTooltip:SetText(self:T("PLACE_IF_DUNGEON"),1,1,1,1,true)
+        GameTooltip:SetText(InstanceTooltip(3065),1,1,1,1,true)
         GameTooltip:Show()
     end)
     anchor:SetScript("OnLeave",function() GameTooltip:Hide() end)

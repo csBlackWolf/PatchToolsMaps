@@ -2128,8 +2128,16 @@ do
         Loader={LoadModule=function(_,m,fn) fn(m) end},ItemDB={Get=function() return loot end}}
     if not era then
         AtlasMaps.CF_HallofThanes[1]={" 2) Test localized boss",3494}
-        AtlasMaps_NPC_DB.CF_HallofThanes={{2,3494,250,318}}
+        AtlasMaps.CF_HallofThanes[2]={" 1') Test NPC",10002}
+        AtlasMaps_NPC_DB.CF_HallofThanes={{2,3494,252,318},{"1'",10002,188,378}}
         assert(Maps:OpenPlace(3065))
+        local pin=view.atlasPins[1]
+        local anchor,parent,origin,px,py=pin:GetPoint(1)
+        assert(anchor=="CENTER" and parent==view.canvas and origin=="TOPLEFT")
+        assert(px==167+258*668/512 and py==-324*668/512)
+        assert(pin:GetWidth()==16*668/512 and pin:GetHeight()==pin:GetWidth())
+        local _,_,_,nx,ny=view.atlasPins[2]:GetPoint(1)
+        assert(nx==167+194*668/512 and ny==-384*668/512)
         view.atlasPins[1].scripts.OnClick()
         assert(sel[2]=="TheHallOfThanes" and sel[3]==2)
     end

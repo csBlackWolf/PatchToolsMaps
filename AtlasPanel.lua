@@ -170,6 +170,11 @@ function Maps:InstallAtlasPanel(view,controls)
     view:HookScript("OnSizeChanged",function() if view:IsShown() and view.data then Layout(view) end end)
 end
 
+-- Atlas gives the upper-left corner of a 12x12 marker on a 512x512 image.
+-- Keep two image pixels of hit padding on each side as the canvas zooms.
+local atlasScale=668/512
+local markerHalf=6
+local hitSize=(markerHalf*2+4)*atlasScale
 function Maps:FillAtlasPanel(view,key)
     view.legendButton:SetShown(key~=nil)
     Layout(view)
@@ -209,12 +214,12 @@ function Maps:FillAtlasPanel(view,key)
             if not pin then
                 pin=LinkButton(view,view.canvas)
                 view.atlasPins[count]=pin
-                pin:SetSize(26,26)
+                pin:SetSize(hitSize,hitSize)
                 pin.mark=pin:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
                 pin.mark:SetPoint("CENTER")
             end
             pin:ClearAllPoints()
-            pin:SetPoint("CENTER",view.canvas,"TOPLEFT",167+668*x/512,-668*y/512)
+            pin:SetPoint("CENTER",view.canvas,"TOPLEFT",167+(x+markerHalf)*atlasScale,-(y+markerHalf)*atlasScale)
             Bind(pin,entry)
             pin.mark:SetText(data.DynamicMarkers and tostring(row[1]) or "")
         end

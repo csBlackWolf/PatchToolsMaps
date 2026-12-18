@@ -101,7 +101,7 @@ end
 function Maps:SetTransportSync(enabled)
     self.db.transportSync=enabled
     T.pending={}
-    if not enabled then T:StopMapUtils() end
+    if not enabled then T.ride=nil; T:StopMapUtils() end
     if enabled then T.queryAt=0
     elseif channelNumber() and LeaveChannelByName then LeaveChannelByName(CHANNEL) end
 end

@@ -27,9 +27,9 @@ function Transit:LocalPhase(id,now)
 end
 
 function Transit:Phase(id,now)
-    local phase,scale,lane=self:LocalPhase(id,now)
+    local phase,scale,lane=self:ImportedPhase(id,now)
     if phase then return phase,scale,lane end
-    return self:ImportedPhase(id,now)
+    return self:LocalPhase(id,now)
 end
 
 function Transit:Position(id,phase)
@@ -46,8 +46,10 @@ function Transit:Position(id,phase)
 end
 
 function Transit:Wait(id,stop,now)
+    local wait,at=self:ImportedPhase(id,now,stop)
+    if wait then return wait,at end
     local phase,scale=self:LocalPhase(id,now)
-    if not phase then return self:ImportedPhase(id,now,stop) end
+    if not phase then return end
     local after=(phase-stop[1])%self.routes[id].period
     if after<stop[2] then return (stop[2]-after)/scale,true end
     return (self.routes[id].period-after)/scale,false
@@ -73,6 +75,7 @@ end
 function Transit:Sample(t,x,y,world)
     local prev=self.prev
     self.prev=nil
+    if not prev or prev.world~=world or t-prev.t>1 or t<=prev.t then self.ride=nil end
     if not finite(x) or not finite(y) or not self.gates[world] then return end
     self.prev={t=t,x=x,y=y,world=world}
     if not prev or prev.world~=world then return end
@@ -80,6 +83,7 @@ function Transit:Sample(t,x,y,world)
     if dt<=0 or dt>2 then return end
     local dx,dy=x-prev.x,y-prev.y
     local distance=math.sqrt(dx*dx+dy*dy)
+    if self.ride then self:ObserveArrival(t,x,y,world,dt,distance) end
     if distance<dt*12 or distance>dt*65 then return end
     local best,fraction,miss,ambiguous
     for _,g in ipairs(self.gates[world]) do
@@ -108,6 +112,9 @@ function Transit:Sample(t,x,y,world)
         if measured>route.period*.65 and measured<route.period*1.35 then period=measured end
     end
     if self:Accept(best.id,stamp,best.phase,period,world==369 and x or 0,t,true) and self.Announce then
+        if Maps.db.mapTrace or (Maps.db.shareArrivals and Maps.db.transportSync~=false) then
+            self.ride={id=best.id,world=world,t=t,moving=t}
+        end
         self:Announce(best.id)
     end
 end

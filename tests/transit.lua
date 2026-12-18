@@ -212,8 +212,42 @@ for _,flavor in ipairs({"f","e"}) do
     receive(9,0); receive(10,0)
     assert(select(3,tr:Phase(1,stamp))==4.5 and select(3,tr:Phase(2,stamp))==-45.4)
     assert(tr:Accept(241,stamp,9,374.394,0,stamp,true))
-    assert(tr:Phase(241,stamp)==9)
+    assert(math.abs(tr:Phase(241,stamp)-192.9)<.002 and tr:LocalPhase(241,stamp)==9)
     m:SetTransportSync(false); receive(4,p)
     assert(not tr.imported and not tr:Phase(285,stamp))
 end
 print("PASS passive MapUtils import, dock order, tram lanes, isolation, freshness, local priority and opt-out")
+
+do
+    local packets={}
+    C_ChatInfo.SendAddonMessage=function(prefix,msg,dist,target)
+        if prefix=="MapUtils" then
+            assert(target=="7" and dist=="CHANNEL")
+            packets[#packets+1]=msg
+        end
+    end
+    for _,forever in ipairs({true,false}) do
+        PatchTools.isForever=forever
+        local m=client("Rider")
+        local tr=m.Transit
+        local pt=tr.routes[241].points[1]
+        local function arrive(t)
+            tr.ride={id=241,world=1,t=t-8,moving=t-.5}
+            for i=0,4 do tr:ObserveArrival(t+i*.5,pt[3],pt[4],1,.5,0) end
+        end
+        local start=#packets
+        arrive(1700000000); assert(#packets==start)
+        m.db.shareArrivals=true
+        arrive(1700000000); arrive(1700000040)
+        assert(#packets==start+1)
+        local phase,stamp=packets[#packets]:match("^T!"..(forever and "f" or "e").."4,(%d+),(%d+)$")
+        assert(tonumber(stamp)==1699999999 and (1699999999.75-phase/1000)%350.8233331<.002)
+        m:SetTransportSync(false)
+        m.db.mapTrace=true
+        local count=0
+        function m:RecordArrival(id,i) assert(id==241 and i==1); count=count+1 end
+        arrive(1700001000)
+        assert(#packets==start+1 and count==1)
+    end
+    print("PASS opt-in MapUtils announcements, rate limit and offline trace")
+end

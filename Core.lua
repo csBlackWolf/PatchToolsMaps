@@ -4,40 +4,6 @@ for _,event in ipairs({"ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","ADDON_LO
     "ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
     events:RegisterEvent(event)
 end
--- Fixed counters only. Never include event payloads or the general debug log.
-local function Stats(self)
-    local stats=self.db.mapStats
-    if not stats or stats.version~=self.version then
-        stats={version=self.version}
-        self.db.mapStats=stats
-    end
-    return stats
-end
-function Maps:RecordMapMetric(key,start)
-    if not self.db or not self.db.mapTrace then return end
-    local stats=Stats(self)
-    local row=stats[key] or {n=0,total=0,max=0}
-    stats[key]=row
-    row.n=row.n+1
-    if start then
-        local ms=math.max(0,debugprofilestop()-start)
-        row.total=row.total+ms
-        row.max=math.max(row.max,ms)
-    end
-end
-function Maps:MapReport()
-    if not self.db.mapTrace then return "" end
-    local stats=Stats(self)
-    local lines={"PatchToolsMaps "..self.version.." / "..(PatchTools.isForever and "Forever" or "Era")}
-    for _,key in ipairs({"Refresh","Terrain","Transport","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN"}) do
-        local row=stats[key]
-        local line=key.." n="..(row and row.n or 0)
-        if row and row.max>0 then line=line..(" avg=%.3f ms max=%.3f ms"):format(row.total/row.n,row.max) end
-        lines[#lines+1]=line
-    end
-    return table.concat(lines,"\n")
-end
-
 function Maps:Refresh(rebuildZoom)
     if rebuildZoom then self.zoomPending=true end
     if not self.map then self:Attach(); return end
@@ -183,6 +149,7 @@ function Maps:Initialize()
                 PT:Print(self:T(InCombatLockdown and InCombatLockdown() and "RESET_PENDING" or "RESET_DONE"))
             else PT:OpenOptions(); PT:SelectOptionsPage("maps") end
         end
+        self:InstallMapTrace()
         self:InstallTransit()
         self:InstallTramTimer()
         self:InstallTramRecorder()

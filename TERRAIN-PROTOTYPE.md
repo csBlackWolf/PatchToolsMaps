@@ -1,6 +1,6 @@
 # Terrain view prototype
 
-The current alpha for Classic Era and Forever is `0.4.0-terrain.33`.
+The current alpha for Classic Era and Forever is `0.4.0-terrain.34`.
 With PatchTools installed, open the world map and hover a transport stop.
 Ride a ship, zeppelin or tram through a route checkpoint, then compare the
 arrival estimate with a second client running the same alpha on the same realm
@@ -11,16 +11,21 @@ In .33 a gold anchor, windsock tower and clock station are fixed stops.
 Ships, airships and locomotives represent estimated positions only. The tram
 timer remains experimental. Dungeon markers skip the dormant approach views.
 
-With transport sync enabled, compatible MapUtils T!f/T!e data from the same
-realm can fill gaps for 30 minutes. We use its temporary channel when MapUtils
-is absent. No MapUtils queries, replies or relaying. The split Feathermoon
-stop is excluded. Positions are interpolated between matching stops and can
-drift. The wire format does not identify a layer.
+In .34 compatible MapUtils observations take priority for 30 minutes when
+sync is enabled. No layer is available. The split Feathermoon stop is excluded.
+A separate opt-in shares only observed arrivals in the MapUtils channel after
+a checkpoint and two seconds stationary at a platform. No forwarding, queries
+or replies. At most one announcement per route per ten minutes. When MapUtils
+is loaded it handles its own announcements.
 
-Map diagnostics are off by default. Enable them in the Diagnostics tab, repeat
-the issue, then use Copy report and Ctrl+C. Counts and elapsed times cover
-our refresh, terrain and transport drawing callbacks and blocked/forbidden
-actions attributed to PatchToolsMaps. No automatic uploads or error text.
+Diagnostics are disabled by default. A local chat link opens the report and
+the GitHub issue URL. No automatic uploads. Errors from BugGrabber are reduced
+to source file and line. The reminder waits for combat to end, at most once
+per day after a new fault, round trip or 10,000 samples. The report includes
+round trips from local arrivals at the same stop within 75–125% of the current
+period. Raw timestamps are session-only. Marking a report as submitted retires
+the displayed trip batch. Pool by client and route using total seconds divided
+by total sample count. Do not mix in predicted or received times.
 
 Open the header quick menu and select Terrain details, or enter
 `/ptmaps terrain`. Zoom in: the parchment remains unchanged through Blizzard's native maximum zoom.

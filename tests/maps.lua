@@ -266,7 +266,7 @@ PT:SelectOptionsPage('general')
 assert(PT:SelectOptionsPage('missing')==false and PT.optionPages.general:IsShown())
 PatchToolsMapsDB={customFrame=false,foreverFrameAvailable=true,scale=1,x=.2,y=.8}
 local Maps={}
-for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','InstanceCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransitMapUtils.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','Core.lua'}) do
+for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','InstanceCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransitMapUtils.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','MapTrace.lua','Core.lua'}) do
     assert(loadfile(MAPS_PATH..name))('PatchToolsMaps',Maps)
 end
 Event('ADDON_LOADED','PatchToolsMaps')
@@ -2377,4 +2377,39 @@ do
     local box=Maps.optionsUI.checks.mapTrace
     box:SetChecked(false); box.scripts.OnClick(box)
     assert(not Maps.db.mapStats and Maps:MapReport()=="")
+end
+
+do
+    local callbacks,chat={},{}
+    EventRegistry={RegisterCallback=function(_,event,fn) callbacks[event]=fn end}
+    DEFAULT_CHAT_FRAME={AddMessage=function(_,msg) table.insert(chat,msg) end}
+    local stamp=1700000000
+    GetServerTime=function() return stamp end
+    BugGrabber={GetErrorByID=function() return {message="PrivateName",stack="PatchToolsMaps\\Places.lua:164: PrivateName"} end}
+    Maps:InstallMapTrace()
+    callbacks["BugGrabber.BugGrabbed"](nil,"id")
+    assert(not Maps.db.mapStats)
+    Maps.db.mapTrace=true
+    callbacks["BugGrabber.BugGrabbed"](nil,"id")
+    combat=true; Maps:RemindMapTrace(); assert(#chat==0)
+    combat=false; Maps:RemindMapTrace(); Maps:RemindMapTrace()
+    assert(#chat==1 and chat[1]:find("|Haddon:PatchToolsMaps:report",1,true))
+    Maps:RecordArrival(241,1,100,374)
+    Maps:RecordArrival(241,2,275,374)
+    Maps:RecordArrival(241,1,450,374)
+    Maps:RecordArrival(241,1,802,374)
+    Maps:RecordArrival(241,1,1502,374)
+    callbacks.SetItemRef(nil,"addon:PatchToolsMaps:report")
+    local f=Maps.traceWindow
+    assert(f:IsShown() and f.url:GetText():find("PatchTools/issues/new/choose",1,true))
+    local text=f.report:GetText()
+    assert(text:find("Lua Places:164 x1",1,true) and not text:find("PrivateName"))
+    assert(text:find("n=2 sum=702.00 avg=351.00 min=350.00 max=352.00",1,true))
+    Maps:RecordArrival(241,1,1855,374)
+    f.done.scripts.OnClick()
+    assert(not f:IsShown() and Maps:MapReport():find("n=1 sum=353.00",1,true))
+    stamp=stamp+86401; Maps:RemindMapTrace(); assert(#chat==2)
+    Maps:ClearMapTrace()
+    assert(not Maps.tripStarts and not Maps.db.mapStats)
+    print("PASS clickable trace, deferred combat, redaction, trip statistics and snapshot acknowledgement")
 end

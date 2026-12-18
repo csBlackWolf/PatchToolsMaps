@@ -43,9 +43,9 @@ function T:StopMapUtils()
     self.joinedMU,self.nextListen=nil,nil
 end
 
--- Passive only. Never retain the sender, persist a sample or relay it to PTM.
+-- Never retain the sender, persist a sample or relay it to PTM.
 function T:ReceiveMapUtils(msg,sender)
-    if Maps.db.transportSync==false or type(msg)~="string" or #msg>255 or type(sender)~="string"
+    if sender==self.me or sender==self.fullName or Maps.db.transportSync==false or type(msg)~="string" or #msg>255 or type(sender)~="string"
         or msg:sub(1,3)~=(PatchTools.isForever and "T!f" or "T!e") then return end
     local realm=sender:match("^[^-]+%-(.+)$")
     if realm and realm~=self.scope:match(":(.+)$") then return end
@@ -95,4 +95,60 @@ function T:ImportedPhase(id,now,requested)
         elapsed=elapsed-stay
     end
     return (start+elapsed*scale)%route.period,scale,spec[5] or 0
+end
+
+-- A continuous ride must cross a known checkpoint, move into a matching
+-- platform and stand still there. Never convert a predicted crossing time
+-- into a shared observation. MapUtils itself handles sending if installed.
+function T:ObserveArrival(t,x,y,world,dt,distance)
+    local ride=self.ride
+    if not ride then return end
+    if world~=ride.world or t-ride.t>60 or distance>65*dt then
+        self.ride=nil
+        return
+    end
+    if distance>dt*.15 then
+        ride.moving=t
+        ride.still=nil
+        return
+    end
+    if not ride.moving then self.ride=nil; return end
+    ride.still=ride.still or (t-dt/2)
+    if t-ride.still<2 then return end
+    self.ride=nil
+    local id=ride.id
+    local route=self.routes[id]
+    local stamp=ride.still
+    for i,stop in ipairs(route.stops) do
+        local pt=route.points[stop[3]]
+        local dx,dy=x-(world==369 and (id==1 and 4.5 or -45.4) or pt[3]),y-pt[4]
+        if pt[2]==world and dx*dx+dy*dy<35*35 then
+            if Maps.db.mapTrace then Maps:RecordArrival(id,i,stamp,route.period) end
+            if Maps.db.transportSync~=false and Maps.db.shareArrivals and self.net then
+                self:ShareArrival(id,i,stamp)
+            end
+            return
+        end
+    end
+end
+
+function T:ShareArrival(id,index,stamp)
+    local extra=PatchTools.isForever and forever or era
+    local function send(key,spec)
+        if spec[1]~=id then return end
+        local offset=(stamp-spec[3][index])%spec[2]
+        self.imported=self.imported or {}
+        self.imported[id]={spec=spec,t=stamp,p=offset}
+        if mapUtilsLoaded() or not GetChannelName then return end
+        local channel=GetChannelName("MapUtils")
+        if type(channel)~="number" or channel<=0 then return end
+        self.muSent=self.muSent or {}
+        if stamp-(self.muSent[id] or -600)<600 then return end
+        self.muSent[id]=stamp
+        local body=("T!%s%d,%d,%d"):format(PatchTools.isForever and "f" or "e",
+            key,math.floor(offset*1000),math.floor(stamp))
+        C_ChatInfo.SendAddonMessage("MapUtils",body,"CHANNEL",tostring(channel))
+    end
+    for key,spec in pairs(common) do send(key,spec) end
+    for key,spec in pairs(extra) do send(key,spec) end
 end

@@ -31,7 +31,7 @@ function Maps:BuildOptions(parent)
             local value=b:GetChecked()==true
             if inverted then value=not value end
             if key=="transportSync" then self:SetTransportSync(value) else self.db[key]=value end
-            if key=="mapTrace" and not value then self.db.mapStats=nil end
+            if key=="mapTrace" and not value then self:ClearMapTrace() end
             if key=="followPlayerZone" and not value then self.zoneFollowPending=nil end
             if key=="extendedZoom" then self:ZoomSettingsChanged() else self:Refresh() end
             self:UpdateOptions()
@@ -107,6 +107,7 @@ function Maps:BuildOptions(parent)
     Check("rememberZoom","REMEMBER_ZOOM",-425,false,detail)
     Check("transportPins","TRANSIT_PINS",-350,false,detail)
     Check("transportSync","TRANSIT_SYNC",-385,false,detail)
+    Check("shareArrivals","SHARE_ARRIVALS",-460,false,detail)
     Check("mapTrace","TRACE_ENABLE",-45,false,trace)
     Label(trace,self:T("TRACE_INFO"),-95)
     local function Action(key,x,fn)
@@ -116,9 +117,9 @@ function Maps:BuildOptions(parent)
         return button
     end
     local copy=Action("TRACE_COPY",0,function()
-        if self.db.mapTrace and PatchTools.OpenDebugReport then PatchTools:OpenDebugReport(self:MapReport()) end
+        self:OpenMapTrace()
     end)
-    Action("TRACE_CLEAR",190,function() self.db.mapStats=nil end)
+    Action("TRACE_CLEAR",190,function() self:ClearMapTrace() end)
     self.optionsUI={copy=copy,checks=checks,mode=mode,status=status,scale=scale,reset=reset,opacity=opacity,opacityText=opacityText,zoomHint=zoomHint,
         terrain=terrain,terrainStart=terrainStart,terrainStartText=terrainStartText,general=general,detail=detail,generalTab=generalTab,detailTab=detailTab}
     root:SetScript("OnShow",function() self:UpdateOptions() end)
@@ -127,9 +128,12 @@ end
 function Maps:UpdateOptions()
     local ui=self.optionsUI
     if not ui then return end
-    if self.db.mapTrace and PatchTools.OpenDebugReport then ui.copy:Enable() else ui.copy:Disable() end
+    if self.db.mapTrace then ui.copy:Enable() else ui.copy:Disable() end
     for key,box in pairs(ui.checks) do
         local value=self.db[key]
+        if key=="shareArrivals" then
+            if self.db.transportSync==false then box:Disable() else box:Enable() end
+        end
         if key=="customFrame" then value=not value end
         if (key=="extendedZoom" or key=="rememberZoom") and PatchTools.isForever and not self.pinInputGuard then
             value=false

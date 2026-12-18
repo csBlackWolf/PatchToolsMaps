@@ -112,7 +112,10 @@ function Maps:InstallTerrainPrototype()
     driver:SetScript("OnUpdate",function(_,dt)
         elapsed=elapsed+dt
         if elapsed<.05 then return end
-        elapsed=0; self:RefreshTerrain()
+        elapsed=0
+        local start=self.db.mapTrace and debugprofilestop and debugprofilestop()
+        self:RefreshTerrain()
+        if start then self:RecordMapMetric("Terrain",start) end
     end)
     self.map:HookScript("OnHide",function() frame:Hide() end)
     hooksecurefunc(self.map,"OnMapChanged",function() frame:Hide() end)

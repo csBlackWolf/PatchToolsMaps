@@ -1,11 +1,26 @@
 # Terrain view prototype
 
-The current alpha for Classic Era and Forever is `0.4.0-terrain.32`.
+The current alpha for Classic Era and Forever is `0.4.0-terrain.33`.
 With PatchTools installed, open the world map and hover a transport stop.
 Ride a ship, zeppelin or tram through a route checkpoint, then compare the
 arrival estimate with a second client running the same alpha on the same realm
 and game flavor. Use `/ptmaps transport` to see how many routes have recent
 observations. The Detailed map options control transport pins and time sharing.
+
+In .33 a gold anchor, windsock tower and clock station are fixed stops.
+Ships, airships and locomotives represent estimated positions only. The tram
+timer remains experimental. Dungeon markers skip the dormant approach views.
+
+With transport sync enabled, compatible MapUtils T!f/T!e data from the same
+realm can fill gaps for 30 minutes. We use its temporary channel when MapUtils
+is absent. No MapUtils queries, replies or relaying. The split Feathermoon
+stop is excluded. Positions are interpolated between matching stops and can
+drift. The wire format does not identify a layer.
+
+Map diagnostics are off by default. Enable them in the Diagnostics tab, repeat
+the issue, then use Copy report and Ctrl+C. Counts and elapsed times cover
+our refresh, terrain and transport drawing callbacks and blocked/forbidden
+actions attributed to PatchToolsMaps. No automatic uploads or error text.
 
 Open the header quick menu and select Terrain details, or enter
 `/ptmaps terrain`. Zoom in: the parchment remains unchanged through Blizzard's native maximum zoom.

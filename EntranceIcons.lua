@@ -1,5 +1,8 @@
 local _, Maps = ...
 
+local travel={ship={0,.5,0,.5},zeppelin={.5,1,0,.5},tram={0,.5,.5,1},shipStop={.5,1,.5,1},
+    zeppelinStop={0,.5,0,1},tramStop={.5,1,0,1}}
+
 -- Native atlases verified in both clients. Era keeps capitalized portal names;
 -- SetAtlas resolves each client's own sheet layout and resolution.
 function Maps:ApplyEntranceIcon(button,kind)
@@ -10,11 +13,10 @@ function Maps:ApplyEntranceIcon(button,kind)
     button.entranceKind=kind
     button.icon=rawget(button,"icon") or button:CreateTexture(nil,"ARTWORK")
     button.icon:SetAllPoints(button)
-    if kind=="tram" then
-        -- Original neutral mine cart; the installed clients use different sheets.
-        button.icon:SetTexture(136441)
-        if era then button.icon:SetTexCoord(0,16/128,0,16/128)
-        else button.icon:SetTexCoord(16/256,32/256,0,16/512) end
+    if travel[kind] then
+        local sheet=(kind=="tramStop" or kind=="zeppelinStop") and "Stations" or "Transport"
+        button.icon:SetTexture("Interface\\AddOns\\PatchToolsMaps\\Media\\"..sheet)
+        button.icon:SetTexCoord(unpack(travel[kind]))
     else button.icon:SetAtlas(atlas,false) end
     button.icon:SetDesaturated(false)
     local badge=kind=="dungeonApproach" and dungeon or kind=="raidApproach" and raid
@@ -28,7 +30,7 @@ end
 function Maps:SizeEntranceIcon(button,scale,overview)
     if type(scale)~="number" or scale<=0 then scale=1 end
     local portal=button.entranceKind=="dungeon" or button.entranceKind=="raid"
-    local size=overview and (button.entranceKind=="tram" and 22 or 16) or portal and 32 or button.entranceKind=="tram" and 32 or 20
+    local size=overview and (button.entranceKind=="tramStop" and 22 or 16) or portal and 32 or button.entranceKind=="tramStop" and 32 or 20
     button:SetSize(size/scale,size/scale)
     if rawget(button,"entranceBadge") then
         local badgeSize=overview and 14 or 20

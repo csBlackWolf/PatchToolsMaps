@@ -266,7 +266,7 @@ PT:SelectOptionsPage('general')
 assert(PT:SelectOptionsPage('missing')==false and PT.optionPages.general:IsShown())
 PatchToolsMapsDB={customFrame=false,foreverFrameAvailable=true,scale=1,x=.2,y=.8}
 local Maps={}
-for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','InstanceCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','Core.lua'}) do
+for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','InstanceCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransitMapUtils.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','Core.lua'}) do
     assert(loadfile(MAPS_PATH..name))('PatchToolsMaps',Maps)
 end
 Event('ADDON_LOADED','PatchToolsMaps')
@@ -2091,33 +2091,27 @@ do
     map.maximized=false; Maps.db.customFrame=true; map:Show()
     local nativeScale=scroll.currentScale
     Maps:UpdatePlaceAnchor()
-    assert(Maps.placeAnchor:IsShown(),'lower Ironforge entrance is available on the city map')
-    assert(rawget(Maps.placeAnchor,'label')==nil,'the entrance has no permanent text label')
-    assert(Maps.placeAnchor.icon.atlas=='poi-door','the passage uses a native small door')
-    assert(era and not rawget(Maps.placeAnchor,'entranceBadge') or not era and Maps.placeAnchor.entranceBadge.atlas=='dungeon',
-        'only Forever marks a dungeon approach below Ironforge')
-    Maps.placeAnchor.scripts.OnEnter(); Maps.placeAnchor.scripts.OnLeave()
-    local entry=Maps.placeAnchor.points[1]
     local layer=C_Map.GetMapArtLayers(1455)[1]
-    assert(math.abs(entry[4]-layer.layerWidth*.440)<.00001 and math.abs(entry[5]+layer.layerHeight*.519)<.00001)
-    Maps.placeAnchor.scripts.OnClick()
+    assert(Maps.placeAnchor:IsShown()==not era)
+    assert(not Maps:OpenPlace('oldIronforge'))
     local view=Maps.placeView
     view.viewport:SetSize(600,400)
-    assert(view:IsShown() and view.placeID=='oldIronforge' and not Maps.placeAnchor:IsShown())
-    local data=Maps:GetPlaces().oldIronforge
-    assert(data and #data.tiles>0)
-    local b=data.bounds
-    UnitPosition=function() return (b.north+b.south)/2,(b.west+b.east)/2,0,0 end
-    Maps:LayoutPlaceView(); assert(view.player:IsShown())
-    assert(view.dungeonEntrance:IsShown()==not era,'the confirmed Forever dungeon doorway is marked in the lower view only')
     if not era then
-        assert(view.dungeonEntrance.icon.atlas=='dungeon' and not rawget(view.dungeonEntrance,'entranceBadge'),
-            'the actual dungeon portal uses the direct dungeon symbol')
-        view.dungeonEntrance.scripts.OnEnter(); view.dungeonEntrance.scripts.OnLeave()
+        local entry=Maps.placeAnchor.points[1]
+        assert(math.abs(entry[4]-layer.layerWidth*.440)<.00001 and math.abs(entry[5]+layer.layerHeight*.519)<.00001)
+        assert(Maps.placeAnchor.entranceKind=='dungeon')
+        Maps.placeAnchor.scripts.OnEnter(); Maps.placeAnchor.scripts.OnLeave()
+        Maps.placeAnchor.scripts.OnClick()
+        assert(view.placeID==3065 and view:IsShown())
+        Maps:ClosePlace()
     end
-    assert(view.player.rotation==math.pi/2,'player arrow follows facing')
+    assert(Maps:OpenPlace(34))
+    local b=view.data.bounds
+    UnitPosition=function() return (b.west+b.east)/2,-(b.north+b.south)/2,0,34 end
+    Maps:LayoutPlaceView(); assert(view.player:IsShown())
+    assert(view.player.rotation==math.pi,'player arrow follows facing')
     assert(math.abs(view.player:GetWidth()*view.canvas:GetScale()-32)<.00001,'arrow keeps a readable size at fit zoom')
-    assert(Maps:BuildPlaceStatus():find('; world=0',1,true))
+    assert(Maps:BuildPlaceStatus():find('; world=34',1,true))
     view.scripts.OnMouseWheel(nil,1); assert(view.zoom==1.25 and scroll.currentScale==nativeScale)
     local oldX,oldY=cursorX,cursorY
     view.scripts.OnMouseDown(nil,'LeftButton'); cursorX=cursorX+20; cursorY=cursorY-10
@@ -2126,7 +2120,7 @@ do
     cursorX,cursorY=oldX,oldY
     view.fit.scripts.OnClick(); assert(view.zoom==1 and view.panX==0 and view.panY==0)
     for i=1,100 do view.scripts.OnMouseWheel(nil,1) end
-    assert(view.zoom==4,'the small Ironforge interior must have a bounded useful zoom')
+    assert(view.zoom==view.maxZoom,'the instance must have a bounded useful zoom')
     view.panX,view.panY=1000000,-1000000; Maps:LayoutPlaceView()
     assert(view.panX>0 and view.panX<=900 and view.panY<0 and view.panY>=-600,'panning stops at the actual image edges')
     assert(math.abs(view.player:GetWidth()*view.canvas:GetScale()-32)<.00001,'arrow size stays readable at maximum zoom')
@@ -2189,33 +2183,16 @@ do
         Maps:UpdatePlaceAnchor()
         local pin=Maps.dungeonPins[entry[2]]
         local point=pin.points[1]
-        assert(pin:IsShown() and pin.entranceKind=="dungeonApproach")
+        assert(pin:IsShown() and pin.entranceKind=="dungeon")
         assert(point[4]==entry[3]*art.layerWidth and point[5]==-entry[4]*art.layerHeight)
     end
     Maps.dungeonPins[90].scripts.OnClick()
-    assert(view:IsShown() and view.placeID=="gnomerApproach" and #view.data.tiles==29)
-    assert(not view.dungeonEntrance:IsShown() and not Maps.dungeonPins[90]:IsShown())
-    assert(view.gnomerPortals[1]:IsShown() and view.gnomerPortals[2]:IsShown())
-    assert(view.gnomerPortals[1].points[1][5]<view.gnomerPortals[2].points[1][5])
-    UnitPosition=function() return -5162.7167,930.7570,256,0 end
-    view.scripts.OnMouseWheel(nil,1)
-    assert(view.player:IsShown() and view.zoom==1.25)
-    for _,axis in ipairs({4,5}) do
-        assert(math.abs(view.player.points[1][axis]-view.gnomerPortals[1].points[1][axis])<.001)
-    end
-    view.scripts.OnMouseDown(nil,"RightButton")
-    assert(not view:IsShown())
-    local access=OpenDropdown(Maps.placesDropdown)
-    assert(access[9].value=="gnomerApproach")
-    access[9].func()
-    assert(view.placeID=="gnomerApproach" and view.zoom==1)
-    view.back.scripts.OnClick()
+    assert(not view:IsShown() and not Maps:OpenPlace("gnomerApproach"))
     UnitPosition=function() return 0,0,0,0 end
     map.GetMapID=function() return 1455 end
     Maps:UpdatePlaceAnchor()
-    assert(not Maps:OpenPlace("gnomerApproach"))
-    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==9 and entries[9].hasArrow)
-    entries[8].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
+    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==8 and entries[8].hasArrow)
+    entries[7].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
     assert(not view.gnomerPortals[1]:IsShown() and not view.gnomerPortals[2]:IsShown())
     -- Raw tram XY needs a quarter-turn into the vertical WMO preview.
     UnitPosition=function() return 34.1,-10.1,0,369 end
@@ -2240,7 +2217,7 @@ do
     combat=true; view.scripts.OnMouseWheel(nil,1); assert(view.zoom==1.25)
     assert(scroll.currentScale==nativeScale,'place zoom only changes our own image canvas')
     combat=false; view.back.scripts.OnClick(); assert(not view:IsShown())
-    Maps:OpenPlace('oldIronforge'); map:OnMapChanged(); assert(not view:IsShown())
+    Maps:OpenPlace(34); map:OnMapChanged(); assert(not view:IsShown())
     assert(not Maps:OpenPlace('missing'),'unknown place IDs are rejected')
     map.GetMapID=function() return 1429 end
     Maps:UpdatePlaceAnchor(); assert(not Maps.placeAnchor:IsShown())
@@ -2255,8 +2232,8 @@ do
     for _,parent in ipairs({1426,1415}) do
         map.GetMapID=function() return parent end
         Maps:UpdatePlaceAnchor()
-        assert(Maps.placeAnchor:IsShown()==(parent==1426 or not era),'Era has no Hall of Thanes overview marker')
-        if parent==1426 or not era then
+        assert(Maps.placeAnchor:IsShown()==(not era),'Era has no Hall of Thanes overview marker')
+        if not era then
             local position=Maps.placeAnchor.points[1]
             assert(math.abs(position[4]-layer.layerWidth*.188)<.00001 and math.abs(position[5]+layer.layerHeight*.4076)<.00001)
         end
@@ -2270,7 +2247,7 @@ do
         local worldPosition=Maps.placeAnchor.points[1]
         assert(math.abs(worldPosition[4]-layer.layerWidth*.4752)<.00001 and math.abs(worldPosition[5]+layer.layerHeight*.34456)<.00001)
         assert(math.abs(Maps.placeAnchor:GetWidth()*canvasScale-16)<.00001,'world overview also keeps a small marker')
-        assert(Maps.placeAnchor.entranceKind=='dungeon' and not Maps.placeAnchor.entranceBadge:IsShown(),
+        assert(Maps.placeAnchor.entranceKind=='dungeon' and not rawget(Maps.placeAnchor,'entranceBadge'),
             'overview uses a direct dungeon icon without a door or approach badge')
         Maps.placeAnchor.scripts.OnClick()
         assert(view:IsShown() and view.placeID==3065)
@@ -2284,10 +2261,10 @@ do
     Maps:UpdatePlaceAnchor(); assert(not Maps.placeAnchor:IsShown(),'unknown parent projection must not guess a position')
     map.GetMapID=function() return 1426 end
     C_Map.GetMapRectOnMap=function() return 0,0,0,0 end
-    Maps:UpdatePlaceAnchor(); assert(Maps.placeAnchor:IsShown(),'Dun Morogh falls back to verified world bounds for a sibling city')
+    Maps:UpdatePlaceAnchor(); assert(Maps.placeAnchor:IsShown()==not era,'Dun Morogh falls back to verified world bounds for a sibling city')
     local x,y=Maps:GetPlaceAnchorPosition(1426)
     assert(x>.55 and x<.65 and y>.25 and y<.35,'the fallback places the entrance in Ironforge in northeastern Dun Morogh')
-    assert(math.abs(Maps.placeAnchor:GetWidth()*canvasScale-20)<.00001,'zone maps retain the more readable marker size')
+    assert(era or math.abs(Maps.placeAnchor:GetWidth()*canvasScale-32)<.00001,'zone maps retain the more readable marker size')
     C_Map.GetMapRectOnMap=getRect
     local marker=Widget()
     for _,kind in ipairs({'passage','dungeon','raid','dungeonApproach','raidApproach'}) do
@@ -2331,10 +2308,9 @@ do
     local sb=Maps.terrainCatalog[product].maps[1453].bounds
     local sp=Maps.tramEntrances[1].points[1]
     assert(math.abs(sp[4]-(sb.west-521.5)/(sb.west-sb.east)*layer.layerWidth)<.00001)
-    assert(Maps.tramEntrances[1].icon.texture==136441)
-    local cartUV=Maps.tramEntrances[1].icon.texCoord
-    assert(cartUV[1]==(era and 0 or 16/256) and cartUV[2]==(era and 16/128 or 32/256)
-        and cartUV[3]==0 and cartUV[4]==(era and 16/128 or 16/512),'native mine icon uses the actual client sheet dimensions')
+    assert(Maps.tramEntrances[1].icon.texture:find('Stations'))
+    local uv=Maps.tramEntrances[1].icon.texCoord
+    assert(uv[1]==.5 and uv[2]==1 and uv[3]==0 and uv[4]==1)
     Maps.tramEntrances[1].scripts.OnClick(); assert(view:IsShown() and view.placeID=='tram')
     assert(view.tramExits[1]:IsShown() and view.tramExits[2]:IsShown())
     assert(not Maps.tramEntrances[1]:IsShown(),'city entrance is hidden behind custom view')
@@ -2383,4 +2359,22 @@ do
     IsMouseButtonDown,GetPlayerFacing,GameTooltip=mouseDown,facing,tooltip
     map:Show()
     print('PASS: remote place maps, verified entrance anchor, independent pan/zoom/combat input and native map isolation.')
+end
+
+do
+    assert(not Maps.db.mapTrace and Maps:MapReport()=="")
+    Maps.db.mapTrace=true
+    local old=debugprofilestop
+    debugprofilestop=function() return 7 end
+    Maps:RecordMapMetric("Terrain",3)
+    Maps:RecordMapMetric("Terrain",5)
+    Maps:RecordMapMetric("ADDON_ACTION_BLOCKED")
+    Maps.db.mapStats.extra="PrivateName"
+    local report=Maps:MapReport()
+    assert(report:find("Terrain n=2 avg=3.000 ms max=4.000 ms",1,true))
+    assert(report:find("ADDON_ACTION_BLOCKED n=1",1,true) and not report:find("PrivateName"))
+    debugprofilestop=old
+    local box=Maps.optionsUI.checks.mapTrace
+    box:SetChecked(false); box.scripts.OnClick(box)
+    assert(not Maps.db.mapStats and Maps:MapReport()=="")
 end

@@ -19,11 +19,17 @@ function Transit:Accept(id, observed, phase, period, lane, now, own)
     return true
 end
 
-function Transit:Phase(id,now)
+function Transit:LocalPhase(id,now)
     local c=self.clocks[id]
     if not c or now-c.t>TTL or c.t>now+2 then return end
     local scale=self.routes[id].period/c.period
-    return (c.phase+(now-c.t)*scale)%self.routes[id].period,scale
+    return (c.phase+(now-c.t)*scale)%self.routes[id].period,scale,c.lane
+end
+
+function Transit:Phase(id,now)
+    local phase,scale,lane=self:LocalPhase(id,now)
+    if phase then return phase,scale,lane end
+    return self:ImportedPhase(id,now)
 end
 
 function Transit:Position(id,phase)
@@ -40,8 +46,8 @@ function Transit:Position(id,phase)
 end
 
 function Transit:Wait(id,stop,now)
-    local phase,scale=self:Phase(id,now)
-    if not phase then return end
+    local phase,scale=self:LocalPhase(id,now)
+    if not phase then return self:ImportedPhase(id,now,stop) end
     local after=(phase-stop[1])%self.routes[id].period
     if after<stop[2] then return (stop[2]-after)/scale,true end
     return (self.routes[id].period-after)/scale,false

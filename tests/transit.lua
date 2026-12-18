@@ -27,7 +27,7 @@ end
 PatchTools={isForever=true}
 local function client(name,db)
     local m={name=name,db=db or {}}
-    for _,module in ipairs({"TransportCatalog","Transit","TransitComm","TransitPins"}) do
+    for _,module in ipairs({"TransportCatalog","Transit","TransitMapUtils","TransitComm","TransitPins"}) do
         assert(loadfile(MAPS_PATH..module..".lua"))("PatchToolsMaps",m)
     end
     active=m; m:InstallTransit()
@@ -111,7 +111,7 @@ a.map={IsShown=function() return true end, GetMapID=function() return 1415 end,
     GetCanvas=function() return canvas end,ScrollContainer={GetCanvasScale=function() return 1 end}}
 function a:UseCustomFrame() return true end
 function a:GetReadyLayerIndex() return 1 end
-function a:ApplyEntranceIcon() end
+function a:ApplyEntranceIcon(pin,kind) pin.kind=kind end
 function a:T(k,...) return k end
 CreateVector2D=function(x,y) return {GetXY=function() return x,y end} end
 C_Map={GetMapArtLayers=function() return {{layerWidth=1000,layerHeight=660}} end,
@@ -121,7 +121,7 @@ C_Map={GetMapArtLayers=function() return {{layerWidth=1000,layerHeight=660}} end
 local noop=function() end
 GameTooltip={IsOwned=function() return false end,SetOwner=noop,SetText=noop,AddLine=noop,Show=noop}
 CreateFrame=function(_,_,parent)
-    return {parent=parent,SetScript=function(f,k,v) f[k]=v end,
+    return {parent=parent,RegisterEvent=noop,SetScript=function(f,k,v) f[k]=v end,
         GetParent=function(f) return f.parent end,SetParent=function(f,v) f.parent=v end,
         CreateTexture=function() return {SetAllPoints=noop,SetTexture=noop,SetTexCoord=noop} end,
         GetFrameLevel=function(f) return f.level end,SetFrameLevel=function(f,v) f.level=v end,
@@ -161,6 +161,7 @@ C_Map.GetMapPosFromWorldPos=function(world,vec,id)
 end
 t:Draw()
 local boat=t.pins["293/0"]
+assert(boat.kind=="ship" and t.pins["293/2"].kind=="shipStop")
 assert(boat.shown and boat.x==330 and boat.y==-264)
 print("PASS visible Auberdine docks before calibration and vehicle within native map bounds")
 
@@ -176,3 +177,43 @@ a.terrainFrame.IsShown=function() return false end
 t:Draw()
 assert(dock.level==canvas:GetFrameLevel()+80 and boat.level>dock.level)
 print("PASS transport pins above terrain across detail zoom transitions")
+
+for _,flavor in ipairs({"f","e"}) do
+    PatchTools.isForever=flavor=="f"
+    local m=client("Listener")
+    local tr=m.Transit
+    local stamp=math.floor(tr:Now())
+    local function receive(key,offset,time,sender)
+        tr:Receive("MapUtils","T!"..flavor..key..","..offset..","..(time or stamp),"CHANNEL",sender or "Peer-TestRealm")
+    end
+    receive(4,0,stamp-1801); receive(4,0,stamp+4); receive(4,360000)
+    receive(4,0,stamp,"Peer-OtherRealm")
+    tr:Receive("MapUtils","T!"..(flavor=="f" and "e" or "f").."4,0,"..stamp,"GUILD","Peer")
+    tr:Receive("MapUtils","T!"..flavor.."invalid;999,0,0","GUILD","Peer")
+    assert(not tr.imported)
+    local p=math.floor((stamp-176.808)%350.8233331*1000)
+    receive(4,p)
+    local wait,at=tr:Wait(241,tr.routes[241].stops[2],stamp)
+    assert(at and math.abs(wait-50)<.002)
+    assert(math.abs(tr:Phase(241,stamp)-192.9)<.002)
+    assert(not tr:Phase(241,stamp+1801))
+    tr:Receive("PTMTransit1",tr.scope.."|Q","GUILD","Peer")
+    assert(not tr.pending[241] and not tr.clocks[241])
+    receive(2,math.floor((stamp-10)%303.4671354*1000))
+    assert(math.abs(tr:Phase(285,stamp)-180.858)<.002)
+    receive(5,0); assert(tr:Phase(PatchTools.isForever and 11167 or 295,stamp))
+    receive(8,0); assert(not tr:Phase(303,stamp))
+    if PatchTools.isForever then
+        local p3=math.floor((stamp-355.796)%486.226*1000)
+        receive(5,p3,stamp+1)
+        local wait3,at3=tr:Wait(11167,tr.routes[11167].stops[3],stamp)
+        assert(at3 and math.abs(wait3-49.201)<.002)
+    end
+    receive(9,0); receive(10,0)
+    assert(select(3,tr:Phase(1,stamp))==4.5 and select(3,tr:Phase(2,stamp))==-45.4)
+    assert(tr:Accept(241,stamp,9,374.394,0,stamp,true))
+    assert(tr:Phase(241,stamp)==9)
+    m:SetTransportSync(false); receive(4,p)
+    assert(not tr.imported and not tr:Phase(285,stamp))
+end
+print("PASS passive MapUtils import, dock order, tram lanes, isolation, freshness, local priority and opt-out")

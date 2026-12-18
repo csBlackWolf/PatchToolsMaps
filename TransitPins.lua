@@ -2,7 +2,7 @@ local _, Maps = ...
 local T=Maps.Transit
 
 local function label(route)
-    return route.kind=="tram" and Maps:T("TRANSIT_TRAM") or route.name
+    return route.kind=="tram" and Maps:T("TRANSIT_TRAM") or Maps:T(route.kind=="ship" and "TRANSIT_SHIP" or "TRANSIT_ZEPPELIN").." · "..route.name
 end
 
 function T:StopText(id,index,now)
@@ -54,16 +54,12 @@ function T:Pin(key,id,index,parent)
         local route=self.routes[id]
         pin.icon=pin:CreateTexture(nil,"ARTWORK")
         pin.icon:SetAllPoints()
-        if route.kind=="tram" then Maps:ApplyEntranceIcon(pin,"tram")
-        else
-            local texture=route.kind=="ship" and 517162 or 1519491
-            if PatchTools.isClassicEra then texture=route.kind=="ship" and 134440 or 136243 end
-            pin.icon:SetTexture(texture)
-            pin.icon:SetTexCoord(.07,.93,.07,.93)
-        end
+        Maps:ApplyEntranceIcon(pin,index and route.kind.."Stop" or route.kind)
         local function showTooltip(button)
             GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
-            GameTooltip:SetText(label(route))
+            local title=index and Maps:T(route.kind=="ship" and "TRANSIT_DOCK" or "TRANSIT_TOWER").." · "..route.name or label(route)
+            GameTooltip:SetText(title)
+            if not index then GameTooltip:AddLine(Maps:T("TRANSIT_ESTIMATE"),1,.85,.45,true) end
             for i=1,#route.stops do
                 if not index or i==index then GameTooltip:AddLine(self:StopText(id,i,self:Now()),1,.85,.45,true) end
             end
@@ -120,17 +116,17 @@ function T:Draw()
         self.dockLocations={}
     end
     for id,route in pairs(self.routes) do
-        local phase=self:Phase(id,now)
+        local phase,_,lane=self:Phase(id,now)
         if route.kind=="tram" then
             if phase and Maps.db.tramTimerTest then
                 local _,_,west=self:Position(id,phase)
                 if west and special then
                     local b=view.data.bounds
-                    draw(id,nil,(b.west-self.clocks[id].lane)/(b.west-b.east),(b.north+west)/(b.north-b.south),1002,668,19)
+                    draw(id,nil,(b.west-lane)/(b.west-b.east),(b.north+west)/(b.north-b.south),1002,668,27)
                 elseif west and layer and (mapID==947 or mapID==1415) then
                     local f=math.max(0,math.min(1,(west+11.4)/2482.28))
                     local x,y=project(mapID,0,-4839.8+f*(-8351.7+4839.8),-1321+f*(521.5+1321))
-                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,17)
+                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,25)
                 end
             end
         elseif layer then
@@ -152,13 +148,13 @@ function T:Draw()
                     loc={x=x,y=y,retry=now+3}
                     self.dockLocations[key]=loc
                 end
-                draw(id,i,loc.x,loc.y,layer.layerWidth,layer.layerHeight,12)
+                draw(id,i,loc.x,loc.y,layer.layerWidth,layer.layerHeight,21)
             end
             if phase then
                 local world,n,w=self:Position(id,phase)
                 if world then
                     local x,y=project(mapID,world,n,w)
-                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,19)
+                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,27)
                 end
             end
         end

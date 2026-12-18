@@ -48,6 +48,11 @@ function T:Announce(id)
 end
 
 function T:Receive(prefix,msg,dist,sender)
+    if issecretvalue and (issecretvalue(prefix) or issecretvalue(msg) or issecretvalue(dist) or issecretvalue(sender)) then return end
+    if prefix=="MapUtils" then
+        if allowed[dist] and dist~="WHISPER" then self:ReceiveMapUtils(msg,sender) end
+        return
+    end
     if prefix~=PREFIX or not allowed[dist] or Maps.db.transportSync==false or type(msg)~="string" or #msg>240 then return end
     local scope,body=msg:match("^([^|]+)|(.+)$")
     if stableScope(scope)~=self.scope or not sender or sender==self.me or sender==self.fullName then return end
@@ -55,7 +60,7 @@ function T:Receive(prefix,msg,dist,sender)
         if GetTime()<(self.replyAfter[dist] or 0) then return end
         self.replyAfter[dist]=GetTime()+30
         for id in pairs(self.routes) do
-            if self:Phase(id,self:Now()) then self.pending[id]=GetTime()+1+math.random()*4 end
+            if self:LocalPhase(id,self:Now()) then self.pending[id]=GetTime()+1+math.random()*4 end
         end
     elseif body=="V?" and dist=="WHISPER" then
         -- A directed compatibility query. The developer-only UI consumes the reply.
@@ -80,13 +85,14 @@ function T:NetworkTick()
     if now>=self.queryAt then
         local joined=channelNumber()
         if not joined and JoinTemporaryChannel then JoinTemporaryChannel(CHANNEL) end
+        self:ListenMapUtils()
         self:Broadcast("Q")
         self.queryAt=now+(joined and 300 or 30)
     end
     for id,due in pairs(self.pending) do
         if due<=now then
             self.pending[id]=nil
-            if self:Phase(id,self:Now()) then self:Broadcast(self:Packet(id)) end
+            if self:LocalPhase(id,self:Now()) then self:Broadcast(self:Packet(id)) end
             break
         end
     end
@@ -95,6 +101,7 @@ end
 function Maps:SetTransportSync(enabled)
     self.db.transportSync=enabled
     T.pending={}
+    if not enabled then T:StopMapUtils() end
     if enabled then T.queryAt=0
     elseif channelNumber() and LeaveChannelByName then LeaveChannelByName(CHANNEL) end
 end
@@ -145,6 +152,7 @@ function Maps:InstallTransit()
     T.queryAt=GetTime()+8+math.random()*8
     if T.net then
         C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
+        C_ChatInfo.RegisterAddonMessagePrefix("MapUtils")
         T.driver:RegisterEvent("CHAT_MSG_ADDON")
         T.driver:SetScript("OnEvent",function(_,_,...) T:Receive(...) end)
     end
@@ -162,6 +170,8 @@ function Maps:InstallTransit()
             else T:Sample(T:Now(),x,y,world) end
         end
         T:NetworkTick()
+        local start=self.db.mapTrace and debugprofilestop and debugprofilestop()
         T:Draw()
+        if start then self:RecordMapMetric("Transport",start) end
     end)
 end

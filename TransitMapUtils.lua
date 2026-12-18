@@ -1,0 +1,98 @@
+local _, Maps = ...
+local T=Maps.Transit
+
+-- MapUtils wire ID -> PTM route, source period, arrivals in PTM stop order.
+-- Dwell defaults to 60 s. No match for the split Feathermoon stop (8).
+local common={
+    [1]={302,356.2883636,{0,191.139}},
+    [2]={285,303.4671354,{138.314,0}},
+    [3]={301,335.2982692,{155.978,0}},
+    [4]={241,350.8233331,{0,166.808}},
+    [6]={292,329.3162968,{0,164.003}},
+    [7]={293,316.2541988,{0,164.465}},
+    [9]={1,143.3335604,{0,70.7352},{12.1,13.95},4.5},
+    [10]={2,143.3335604,{0,72.5817},{13.95,12.1},-45.4},
+}
+local era={[5]={295,295.5810628,{0,156.085}}}
+local forever={
+    [5]={11167,486.226,{0,202.265,345.796},{60,60.011,59.201}},
+    [11]={11616,246.5,{135.092,17.469},{59.999,59.636}},
+    [12]={11457,379.044,{215.608,0},{62.815,62.312}},
+    [13]={11398,358.8,{191.433,0},{62.815,62.312}},
+    [14]={11391,271.4125,{133.442,0}},
+}
+
+local function mapUtilsLoaded()
+    return C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("MapUtils")
+end
+
+function T:ListenMapUtils()
+    if mapUtilsLoaded() then return end
+    if not GetChannelName or not JoinTemporaryChannel or GetChannelName("MapUtils")~=0 then return end
+    if GetTime()<(self.nextListen or 0) then return end
+    self.nextListen=GetTime()+300
+    local ok,joined=pcall(JoinTemporaryChannel,"MapUtils")
+    self.joinedMU=ok and joined~=false
+end
+
+function T:StopMapUtils()
+    self.imported=nil
+    if self.joinedMU and LeaveChannelByName and not mapUtilsLoaded() then
+        LeaveChannelByName("MapUtils")
+    end
+    self.joinedMU,self.nextListen=nil,nil
+end
+
+-- Passive only. Never retain the sender, persist a sample or relay it to PTM.
+function T:ReceiveMapUtils(msg,sender)
+    if Maps.db.transportSync==false or type(msg)~="string" or #msg>255 or type(sender)~="string"
+        or msg:sub(1,3)~=(PatchTools.isForever and "T!f" or "T!e") then return end
+    local realm=sender:match("^[^-]+%-(.+)$")
+    if realm and realm~=self.scope:match(":(.+)$") then return end
+    local now=self:Now()
+    local extra=PatchTools.isForever and forever or era
+    for part in msg:sub(4):gmatch("[^;]+") do
+        local key,p,t=part:match("^(%d+),(%d+),(%d+)$")
+        local spec=common[tonumber(key)] or extra[tonumber(key)]
+        if spec and self.routes[spec[1]] then
+            local id=spec[1]
+            p,t=tonumber(p)/1000,tonumber(t)
+            local old=self.imported and self.imported[id]
+            if p<spec[2] and now-t<=1800 and t<=now+2 and (not old or old.t<t) then
+                self.imported=self.imported or {}
+                self.imported[id]={spec=spec,t=t,p=p}
+            end
+        end
+    end
+end
+
+-- Keep source times for countdowns. Interpolate each leg separately so
+-- differences between route models cannot move a docked vessel out to sea.
+function T:ImportedPhase(id,now,requested)
+    local c=self.imported and self.imported[id]
+    if not c or Maps.db.transportSync==false or now-c.t>1800 or c.t>now+2 then return end
+    local spec,route=c.spec,self.routes[id]
+    local period,arrival,dwell=spec[2],spec[3],spec[4]
+    local index,elapsed
+    for i,a in ipairs(arrival) do
+        local dt=(now-c.p-a)%period
+        if requested==route.stops[i] then
+            local stay=dwell and dwell[i] or 60
+            if dt<stay then return stay-dt,true end
+            return period-dt,false
+        end
+        if not elapsed or dt<elapsed then index,elapsed=i,dt end
+    end
+    if requested then return end
+    local stop=route.stops[index]
+    local stay=dwell and dwell[index] or 60
+    local start,scale=stop[1],stop[2]/stay
+    if elapsed>=stay then
+        local nextIndex=index%#arrival+1
+        local duration=(arrival[nextIndex]-arrival[index])%period-stay
+        start=start+stop[2]
+        scale=((route.stops[nextIndex][1]-start)%route.period)/duration
+        elapsed=elapsed-stay
+    end
+    return (start+elapsed*scale)%route.period,scale,spec[5] or 0
+end

@@ -7,10 +7,9 @@ local gnomerPortals={
     {name="PLACE_GNOMER_MAIN",north=-5162.7167,west=930.7570},
     {name="PLACE_GNOMER_WORKSHOP",north=-4858.4037,west=776.0722},
 }
-local function CanBrowsePlace(id,mapID)
-    if id=="gnomerApproach" then return mapID==1426 end
-    if id=="oldIronforge" then return mapID==1455 or mapID==1426 end
-    return true
+-- Keep the approach maps dormant until their navigation is ready.
+local function CanBrowsePlace(id)
+    return id=="tram" or type(id)=="number"
 end
 -- User-measured portal positions, separately in Azeroth and tram world space.
 local tramStops={
@@ -170,7 +169,7 @@ function Maps:OpenPlace(id)
     local data=places and places[id]
     local view=self.placeView
     if not data or not view or not self:UseCustomFrame() then return false end
-    if not CanBrowsePlace(id,self.map:GetMapID()) then return false end
+    if not CanBrowsePlace(id) then return false end
     self.autoPlaceID=nil
     view.data,view.placeID=data,id
     view.zoom,view.panX,view.panY=1,0,0
@@ -196,9 +195,9 @@ end
 -- and Forever, so use the same physical canal doorway in both products.
 local dungeonDoors={
     {id=34,zone=1453,surrounding=1429,continent=1415,north=-8784,west=835},
-    {id=36,zone=1436,continent=1415,x=.426,y=.718,name="PLACE_DEADMINES",approach=true},
-    {id=90,zone=1426,continent=1415,x=.24,y=.40,name="PLACE_GNOMEREGAN",approach=true,access="gnomerApproach"},
-    {id=43,zone=1413,continent=1414,x=.460,y=.363,approach=true},
+    {id=36,zone=1436,continent=1415,x=.426,y=.718,name="PLACE_DEADMINES"},
+    {id=90,zone=1426,continent=1415,x=.24,y=.40,name="PLACE_GNOMEREGAN"},
+    {id=43,zone=1413,continent=1414,x=.460,y=.363},
     {id=389,zone=1454,surrounding=1411,continent=1414,x=.528,y=.496},
     {id=249,zone=1445,continent=1414,x=.52,y=.76,raid=true},
 }
@@ -244,7 +243,7 @@ function Maps:UpdateDungeonEntrances()
             or pin.lastWidth~=layer.layerWidth or pin.lastHeight~=layer.layerHeight then
             local x,y=DoorPosition(door,mapID,regions)
             if x and y and x>=0 and x<=1 and y>=0 and y<=1 then
-                local kind=door.raid and "raid" or door.approach and not overview and "dungeonApproach" or "dungeon"
+                local kind=door.raid and "raid" or "dungeon"
                 if pin.entranceKind~=kind then self:ApplyEntranceIcon(pin,kind) end
                 pin:ClearAllPoints()
                 pin:SetPoint("CENTER",self.map:GetCanvas(),"TOPLEFT",x*layer.layerWidth,-y*layer.layerHeight)
@@ -264,13 +263,10 @@ function Maps:UpdatePlaceAnchor()
     local mapID=self.map:GetMapID()
     local overview=mapID==1415 or mapID==947
     local x,y=self:GetPlaceAnchorPosition(mapID)
-    local wanted=not not (x and (not overview or PatchTools.isForever) and self.map:IsShown() and self:UseCustomFrame()
+    local wanted=not not (x and PatchTools.isForever and self:GetPlaces()[3065] and self.map:IsShown() and self:UseCustomFrame()
         and not self.placeView:IsShown())
     anchor:SetShown(wanted)
     if not wanted then return end
-    anchor.isDungeonOverview=overview
-    local kind=overview and "dungeon" or PatchTools.isForever and "dungeonApproach" or "passage"
-    if anchor.entranceKind~=kind then self:ApplyEntranceIcon(anchor,kind) end
     local layers=C_Map.GetMapArtLayers(mapID)
     local layer=layers and layers[self:GetReadyLayerIndex() or 1]
     if not layer then anchor:Hide(); return end
@@ -423,9 +419,9 @@ function Maps:InstallQuickMenu()
             Entry("QUICK_TERRAIN",function() self:ToggleTerrainPrototype() end,self.db.terrainPrototype==true,not self:TerrainAvailable())
             Entry("QUICK_OPTIONS",function() PatchTools:OpenOptions(); PatchTools:SelectOptionsPage("maps") end)
         end
-        local choices=instances and instanceIDs or {"oldIronforge","tram","gnomerApproach"}
+        local choices=instances and instanceIDs or {"tram"}
         for _,id in ipairs(choices) do
-            if places[id] and CanBrowsePlace(id,self.map:GetMapID()) then
+            if places[id] and CanBrowsePlace(id) then
                 local info=UIDropDownMenu_CreateInfo()
                 info.text,info.value=self:T(names[id]),id
                 info.func=function() self:OpenPlace(id) end
@@ -492,11 +488,11 @@ function Maps:InstallPlaces()
         local exit=CreateFrame("Button",nil,view.canvas)
         self.tramEntrances[i],view.tramExits[i]=entrance,exit
         exit:SetFrameLevel(view.canvas:GetFrameLevel()+10)
-        self:ApplyEntranceIcon(entrance,"tram"); self:ApplyEntranceIcon(exit,"passage")
+        self:ApplyEntranceIcon(entrance,"tramStop"); self:ApplyEntranceIcon(exit,"passage")
         entrance:SetScript("OnClick",function() self:OpenPlace("tram") end)
         exit:SetScript("OnClick",function() self:GoToTramCity(stop.mapID) end)
         for _,button in ipairs({entrance,exit}) do
-            local label=button==entrance and (self:T("PLACE_TRAM").." – "..self:T(stop.name)) or self:T(stop.name)
+            local label=button==entrance and (self:T("TRANSIT_STATION").." – "..self:T(stop.name)) or self:T(stop.name)
             button:SetScript("OnEnter",function(owner)
                 GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
                 GameTooltip:SetText(label,1,1,1,1,true)
@@ -568,23 +564,17 @@ function Maps:InstallPlaces()
         end)
         pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
         pin:SetScript("OnClick",function()
-            if door.access and self.map:GetMapID()==door.zone then self:OpenPlace(door.access)
-            elseif self:GetPlaces()[door.id] then self:OpenPlace(door.id)
+            if self:GetPlaces()[door.id] then self:OpenPlace(door.id)
             elseif self.map:GetMapID()~=door.zone and not InCombatLockdown() then self.map:SetMapID(door.zone) end
         end)
         pin:Hide()
     end
     self.placeAnchor=anchor
-    self:ApplyEntranceIcon(anchor,PatchTools.isForever and "dungeonApproach" or "passage")
-    anchor:SetScript("OnClick",function()
-        if anchor.isDungeonOverview then
-            self:OpenPlace(3065)
-        else self:OpenPlace("oldIronforge") end
-    end)
+    self:ApplyEntranceIcon(anchor,"dungeon")
+    anchor:SetScript("OnClick",function() self:OpenPlace(3065) end)
     anchor:SetScript("OnEnter",function()
         GameTooltip:SetOwner(anchor,"ANCHOR_RIGHT")
-        local key=anchor.isDungeonOverview and "PLACE_IF_DUNGEON" or PatchTools.isForever and "PLACE_ENTRANCE_DUNGEON" or "PLACE_ENTRANCE"
-        GameTooltip:SetText(self:T(key),1,1,1,1,true)
+        GameTooltip:SetText(self:T("PLACE_IF_DUNGEON"),1,1,1,1,true)
         GameTooltip:Show()
     end)
     anchor:SetScript("OnLeave",function() GameTooltip:Hide() end)

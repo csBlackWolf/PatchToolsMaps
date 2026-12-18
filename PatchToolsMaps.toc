@@ -4,7 +4,7 @@
 ## Notes: Optional world map controls for PatchTools.
 ## Notes-deDE: Optionale Weltkartenfunktionen für PatchTools.
 ## Author: Patch & Zen
-## Version: 0.4.0-terrain.32
+## Version: 0.4.0-terrain.33
 ## X-License: MIT
 ## X-Curse-Project-ID: 1761299
 ## Dependencies: PatchTools
@@ -39,6 +39,7 @@ EntranceIcons.lua
 Places.lua
 ZoneFollow.lua
 Transit.lua
+TransitMapUtils.lua
 TransportCatalog.lua
 TransitComm.lua
 TransitPins.lua

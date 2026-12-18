@@ -266,7 +266,7 @@ PT:SelectOptionsPage('general')
 assert(PT:SelectOptionsPage('missing')==false and PT.optionPages.general:IsShown())
 PatchToolsMapsDB={customFrame=false,foreverFrameAvailable=true,scale=1,x=.2,y=.8}
 local Maps={}
-for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','Terrain.lua','EntranceIcons.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransitMapUtils.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','MapTrace.lua','Core.lua'}) do
+for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','Terrain.lua','EntranceIcons.lua','AtlasPanel.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransitMapUtils.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','MapTrace.lua','Core.lua'}) do
     assert(loadfile(MAPS_PATH..name))('PatchToolsMaps',Maps)
 end
 Event('ADDON_LOADED','PatchToolsMaps')
@@ -2118,6 +2118,56 @@ do
         assert(Maps:GetPlayerPlaceID()==3065)
         Maps:ClosePlace()
     end
+    local savedAtlas,savedLoot,savedAdd=Atlas,AtlasLoot,GameTooltip.AddLine
+    GameTooltip.AddLine=function() end
+    local sel={}
+    local function picker(k) return {SetSelected=function(_,id) sel[k]=id end} end
+    local loot={TheHallOfThanes={items={{name="Magmatus"},{name="Plunder"}}},
+        TheStockade={items={{name="Kam Deepfury"}}}}
+    AtlasLoot={GUI={frame={Show=function() end,Raise=function() end,moduleSelect=picker(1),subCatSelect=picker(2),boss=picker(3)}},
+        Loader={LoadModule=function(_,m,fn) fn(m) end},ItemDB={Get=function() return loot end}}
+    if not era then
+        AtlasMaps.CF_HallofThanes[1]={" 2) Test localized boss",3494}
+        AtlasMaps_NPC_DB.CF_HallofThanes={{2,3494,250,318}}
+        assert(Maps:OpenPlace(3065))
+        view.atlasPins[1].scripts.OnClick()
+        assert(sel[2]=="TheHallOfThanes" and sel[3]==2)
+    end
+    local key=era and "CL_TheStockade" or "CF_TheStockade"
+    local oldStock=AtlasMaps.CL_TheStockade
+    AtlasMaps[key]={Module="Atlas_ClassicWoW",ZoneName={"Stockades"},LevelRange="22-32",PlayerLimit={5},
+        {"|cffffffff 2) Kam Deepfury",10003},{" A) Exit",10001}}
+    AtlasMaps_NPC_DB[key]={{2,10003,200,250},{2,999,240,250}}
+    assert(Maps:OpenPlace(34) and view.data.atlasKey==key and view.legend:IsShown())
+    view.legend.rows[1].scripts.OnEnter()
+    assert(view.atlasPins[1].glow:IsShown() and view.atlasPins[2].glow:IsShown())
+    view.legend.rows[1].scripts.OnLeave()
+    assert(not view.atlasPins[1].glow:IsShown())
+    view.atlasPins[1].scripts.OnEnter()
+    assert(view.legend.rows[1].glow:IsShown())
+    view.atlasPins[1].scripts.OnLeave()
+    view.legendButton.scripts.OnClick(); assert(not view.legend:IsShown())
+    view.legendButton.scripts.OnClick(); assert(view.legend:IsShown())
+    sel={}
+    combat=true; view.atlasPins[2].scripts.OnClick(); assert(not sel[1]); combat=false
+    view.legend.rows[1].scripts.OnClick()
+    assert(sel[1]=="AtlasLootClassic_DungeonsAndRaids" and sel[2]=="TheStockade" and sel[3]==1)
+    loot.TheStockade.items[2]={name="Kam Deepfury"}
+    sel={}; view.atlasPins[1].scripts.OnClick(); assert(not sel[1])
+    ATLAS_DDL_CONTINENT,ATLAS_DDL_CONTINENT_EASTERN,ATLAS_DDL_CONTINENT_KALIMDOR="land","east","west"
+    Atlas={dropdowns={DropDownLayouts={land={east={key}}}}}
+    Maps:OpenAtlasBrowser()
+    local browser=Maps.atlasBrowser
+    browser.landButton.scripts.OnClick(); browser.sizeButton.scripts.OnClick()
+    assert(browser.rows[1].key==key and not browser.rows[2]:IsShown())
+    browser.levelButton.scripts.OnClick(); assert(not browser.rows[1]:IsShown())
+    browser.levelButton.scripts.OnClick(); assert(browser.rows[1]:IsShown())
+    browser.rows[1].scripts.OnClick(); assert(not browser:IsShown() and view.data.atlasKey==key)
+    browser.land,browser.size,browser.level=0,0,0
+    AtlasMaps[key]=nil; AtlasMaps.CL_TheStockade=oldStock; AtlasMaps_NPC_DB[key]=nil
+    Atlas,AtlasLoot,GameTooltip.AddLine=savedAtlas,savedLoot,savedAdd
+    Maps:ClosePlace()
+    print("PASS Atlas filters, two-way hover, variant selection, ambiguous loot, combat and legend toggle")
     local previousAPI=C_AddOns
     C_AddOns={GetAddOnMetadata=function() return "1115649" end}
     assert(Maps:OpenPlace(34))
@@ -2171,7 +2221,9 @@ do
     UIDROPDOWNMENU_MENU_VALUE="instances"
     dropdownItems={}
     Maps.placesDropdown.dropdownInitialize(Maps.placesDropdown,2)
-    assert(#dropdownItems==(era and 6 or 7))
+    assert(#dropdownItems==(era and 7 or 8))
+    local browse=table.remove(dropdownItems,1)
+    browse.func(); assert(Maps.atlasBrowser:IsShown())
     for _,item in ipairs(dropdownItems) do
         item.func()
         assert(view:IsShown() and view.placeID==item.value)

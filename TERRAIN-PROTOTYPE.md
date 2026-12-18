@@ -1,11 +1,21 @@
 # Terrain view prototype
 
-The current alpha for Classic Era and Forever is `0.4.0-terrain.35`.
+The current alpha for Classic Era and Forever is `0.4.0-terrain.36`.
 With PatchTools installed, open the world map and hover a transport stop.
 Ride a ship, zeppelin or tram through a route checkpoint, then compare the
 arrival estimate with a second client running the same alpha on the same realm
 and game flavor. Use `/ptmaps transport` to see how many routes have recent
 observations. The Detailed map options control transport pins and time sharing.
+
+In .36 open the quick menu, then Instances > All instances & filters.
+Cycle continent, level and group size independently. Level ranges overlap the
+selected bracket. The list includes registered Classic instance maps, excluding
+approach maps. The existing entrance shortcuts remain a subset of this list.
+Toggle Legend to give the diagram more space. Hover a row or map marker to
+highlight matching entries where Atlas supplies coordinates. With AtlasLoot
+Classic installed, click a boss outside combat to open matching loot. Ambiguous
+matches are skipped. Test the Hall of Thanes in Forever and the Stockade in
+both clients, including the case where Atlas or AtlasLoot is disabled.
 
 Dungeon diagrams (.35) use registered Atlas maps only. Recommended for Era
 and Forever: [Atlas](https://www.curseforge.com/wow/addons/atlas) with

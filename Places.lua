@@ -20,7 +20,12 @@ end
 
 local function AtlasKey(id)
     if type(AtlasMaps)~="table" or (id==3065 and not PatchTools.isForever) then return end
-    local key=id==389 and PatchTools.isForever and "CF_RagefireChasm" or atlasKeys[id]
+    local key=atlasKeys[id]
+    if type(id)=="string" and id:match("^C[FL]_%w+$") and not id:match("Ent$") then key=id end
+    if key and PatchTools.isForever then
+        local variant=key:gsub("^CL_","CF_")
+        if AtlasMaps[variant] or id==389 or key=="CL_RagefireChasm" then key=variant end
+    elseif key and key:match("^CF_") then return end
     local entry=key and AtlasMaps[key]
     if type(entry)=="table" and entry.Module=="Atlas_ClassicWoW" then return key end
 end
@@ -31,45 +36,8 @@ local function InstanceTooltip(id)
     return text
 end
 
-local function AtlasLegend(view,key)
-    local rows=key and type(AtlasMaps_NPC_DB)=="table" and AtlasMaps_NPC_DB[key]
-    local count=0
-    if type(rows)=="table" then
-        local labels={}
-        for _,entry in ipairs(AtlasMaps[key]) do
-            if type(entry)=="table" and entry[2] and type(entry[1])=="string" then labels[entry[2]]=entry[1] end
-        end
-        for _,row in ipairs(rows) do
-            if type(row)~="table" then break end
-            local x,y=row[3],row[4]
-            if labels[row[2]] and type(x)=="number" and type(y)=="number" and x>=0 and x<=512 and y>=0 and y<=512 then
-                count=count+1
-                local pin=view.atlasPins[count]
-                if not pin then
-                    pin=CreateFrame("Frame",nil,view.canvas)
-                    view.atlasPins[count]=pin
-                    pin:SetSize(26,26)
-                    if pin.SetMouseMotionEnabled then pin:SetMouseMotionEnabled(true)
-                    elseif pin.EnableMouseMotion then pin:EnableMouseMotion(true) end
-                    pin:SetScript("OnEnter",function(button)
-                        GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
-                        GameTooltip:SetText(button.label,1,1,1,1,true)
-                        GameTooltip:Show()
-                    end)
-                    pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
-                    pin.mark=pin:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-                    pin.mark:SetPoint("CENTER")
-                end
-                pin:ClearAllPoints()
-                pin:SetPoint("CENTER",view.canvas,"TOPLEFT",167+668*x/512,-668*y/512)
-                pin.label=labels[row[2]]
-                pin.mark:SetText(AtlasMaps[key].DynamicMarkers and tostring(row[1]) or "")
-                pin:Show()
-            end
-        end
-    end
-    for i=count+1,#view.atlasPins do view.atlasPins[i]:Hide() end
-end
+Maps.AtlasKey=AtlasKey
+
 -- World positions of the two instanceportal.m2 models in WMO 109593.
 local gnomerPortals={
     {name="PLACE_GNOMER_MAIN",north=-5162.7167,west=930.7570},
@@ -97,6 +65,7 @@ function Maps:GetPlaces()
 end
 
 function Maps:ClosePlace()
+    if self.atlasBrowser then self.atlasBrowser:Hide() end
     if self.placeView then self.placeView:Hide(); self.placeView.drag=nil end
     self.autoPlaceID=nil
     self.tramDestination=nil
@@ -238,7 +207,8 @@ function Maps:OpenPlace(id)
     view.data,view.placeID=data,id
     view.zoom,view.panX,view.panY=1,0,0
     view.maxZoom=id=="tram" and 16 or 4
-    view.title:SetText(self:T(names[id] or id)..(key and " · Atlas" or ""))
+    if self.atlasBrowser then self.atlasBrowser:Hide() end
+    view.title:SetText(key and self:AtlasTitle(key,names[id]) or self:T(names[id] or id))
     -- Square Atlas diagrams have no world transform. Never project the player.
     local plan
     if key then
@@ -256,7 +226,7 @@ function Maps:OpenPlace(id)
         if self:ApplyMapImageTile(texture,row)==false then self:ClosePlace(); return false end
     end
     if #plan==0 then self:ClosePlace(); return false end
-    AtlasLegend(view,key)
+    self:FillAtlasPanel(view,key)
     view.contentBounds=bounds
     for i=#plan+1,#view.textures do view.textures[i]:Hide() end
     view:Show(); self:LayoutPlaceView(); self:UpdatePlaceAnchor()
@@ -490,6 +460,12 @@ function Maps:InstallQuickMenu()
             Entry("QUICK_TERRAIN",function() self:ToggleTerrainPrototype() end,self.db.terrainPrototype==true,not self:TerrainAvailable())
             Entry("QUICK_OPTIONS",function() PatchTools:OpenOptions(); PatchTools:SelectOptionsPage("maps") end)
         end
+        if instances then
+            local browse=UIDropDownMenu_CreateInfo()
+            browse.text=self:T("ATLAS_BROWSE"); browse.notCheckable=true
+            browse.func=function() self:OpenAtlasBrowser() end
+            UIDropDownMenu_AddButton(browse,level)
+        end
         local choices=instances and instanceIDs or {"tram"}
         for _,id in ipairs(choices) do
             if (id=="tram" and places.tram) or AtlasKey(id) then
@@ -499,9 +475,7 @@ function Maps:InstallQuickMenu()
                 UIDropDownMenu_AddButton(info,level)
             end
         end
-        local hasMap=false
-        for _,id in ipairs(instanceIDs) do if AtlasKey(id) then hasMap=true; break end end
-        if not instances and hasMap then
+        if not instances and self:HasAtlasMaps() then
             local info=UIDropDownMenu_CreateInfo()
             info.text,info.value=self:T("PLACE_INSTANCES"),"instances"
             info.hasArrow,info.notCheckable=true,true
@@ -597,6 +571,7 @@ function Maps:InstallPlaces()
     local fit=CreateFrame("Button",nil,controls,"UIPanelButtonTemplate")
     fit:SetPoint("TOPRIGHT",-4,-3); fit:SetSize(90,24); fit:SetText(self:T("PLACE_FIT"))
     fit:SetScript("OnClick",function() view.drag=nil; view.zoom,view.panX,view.panY=1,0,0; self:LayoutPlaceView() end); view.fit=fit
+    self:InstallAtlasPanel(view,controls)
     view:SetScript("OnMouseWheel",function(_,delta)
         self:ZoomPlace(delta)
     end)

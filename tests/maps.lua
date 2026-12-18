@@ -2129,15 +2129,20 @@ do
     if not era then
         AtlasMaps.CF_HallofThanes[1]={" 2) Test localized boss",3494}
         AtlasMaps.CF_HallofThanes[2]={" 1') Test NPC",10002}
-        AtlasMaps_NPC_DB.CF_HallofThanes={{2,3494,252,318},{"1'",10002,188,378}}
+        AtlasMaps.CF_HallofThanes[3]={" 1) Test boss",3493}
+        AtlasMaps.CF_HallofThanes[4]={" A) Entrance",10001}
+        AtlasMaps_NPC_DB.CF_HallofThanes={{2,3494,252,318},{"1'",10002,188,378},{1,3493,252,382},{"A",10001,251,478}}
         assert(Maps:OpenPlace(3065))
         local pin=view.atlasPins[1]
         local anchor,parent,origin,px,py=pin:GetPoint(1)
         assert(anchor=="CENTER" and parent==view.canvas and origin=="TOPLEFT")
-        assert(px==167+258*668/512 and py==-324*668/512)
+        assert(px==167+256*668/512 and py==-325.5*668/512)
         assert(pin:GetWidth()==16*668/512 and pin:GetHeight()==pin:GetWidth())
         local _,_,_,nx,ny=view.atlasPins[2]:GetPoint(1)
         assert(nx==167+194*668/512 and ny==-384*668/512)
+        local _,_,_,bx,by=view.atlasPins[3]:GetPoint(1)
+        local _,_,_,ax,ay=view.atlasPins[4]:GetPoint(1)
+        assert(bx==px and ax==px and by==-389.5*668/512 and ay==-485.5*668/512)
         view.atlasPins[1].scripts.OnClick()
         assert(sel[2]=="TheHallOfThanes" and sel[3]==2)
     end

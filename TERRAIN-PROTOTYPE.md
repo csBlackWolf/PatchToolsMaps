@@ -1,11 +1,18 @@
 # Terrain view prototype
 
-The current alpha for Classic Era and Forever is `0.4.0-terrain.38`.
+The current alpha for Classic Era and Forever is `0.4.0-terrain.39`.
 With PatchTools installed, open the world map and hover a transport stop.
 Ride a ship, zeppelin or tram through a route checkpoint, then compare the
 arrival estimate with a second client running the same alpha on the same realm
 and game flavor. Use `/ptmaps transport` to see how many routes have recent
 observations. The Detailed map options control transport pins and time sharing.
+
+To refresh printed marker centers after Atlas updates, run
+`python tools/atlas_centers.py "<path to Atlas_ClassicWoW>"` with Pillow.
+The generator reads both Classic data files and 512px BLP images offline.
+Review reported fallbacks and the generated AtlasCenters.lua diff. Dynamic
+markers and unknown coordinates retain the default button center. No Atlas
+images are packaged. The initial calibration uses module 1.55.00.
 
 In .36 open the quick menu, then Instances > All instances & filters.
 Cycle continent, level and group size independently. Level ranges overlap the

@@ -266,7 +266,7 @@ PT:SelectOptionsPage('general')
 assert(PT:SelectOptionsPage('missing')==false and PT.optionPages.general:IsShown())
 PatchToolsMapsDB={customFrame=false,foreverFrameAvailable=true,scale=1,x=.2,y=.8}
 local Maps={}
-for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','Terrain.lua','EntranceIcons.lua','AtlasPanel.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransitMapUtils.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','MapTrace.lua','Core.lua'}) do
+for _,name in ipairs({'Locales.lua','OverlayData.lua','GeneratedCatalog.lua','GeneratedCatalogForever70790.lua','GeneratedCatalogEra.lua','GeneratedCatalogEra70576.lua','CatalogCompatibility.lua','Reveal.lua','DeferredPinInput.lua','CombatPins.lua','Zoom.lua','Nova.lua','Opacity.lua','Forever.lua','Frame.lua','Actions.lua','Window.lua','Options.lua','TerrainGeometry.lua','TerrainCatalog.lua','InteriorCatalog.lua','PlaceCatalog.lua','GnomereganCatalog.lua','Terrain.lua','EntranceIcons.lua','AtlasCenters.lua','AtlasPanel.lua','Places.lua','ZoneFollow.lua','Transit.lua','TransitMapUtils.lua','TransportCatalog.lua','TransitComm.lua','TransitPins.lua','TramTimer.lua','TramRecorder.lua','MapTrace.lua','Core.lua'}) do
     assert(loadfile(MAPS_PATH..name))('PatchToolsMaps',Maps)
 end
 Event('ADDON_LOADED','PatchToolsMaps')
@@ -2145,6 +2145,18 @@ do
         assert(bx==px and ax==px and by==-389.5*668/512 and ay==-485.5*668/512)
         view.atlasPins[1].scripts.OnClick()
         assert(sel[2]=="TheHallOfThanes" and sel[3]==2)
+        AtlasMaps.CF_Gnomeregan={Module="Atlas_ClassicWoW",{" 1) Test",10003}}
+        AtlasMaps_NPC_DB.CF_Gnomeregan={{"1",10003,491,221}}
+        assert(Maps:OpenPlace(90))
+        local function checkCenter(dx,dy)
+            local _,_,_,gx,gy=view.atlasPins[1]:GetPoint(1)
+            assert(gx==167+(491+dx)*668/512 and gy==-(221+dy)*668/512)
+        end
+        checkCenter(3.5,4.5)
+        AtlasMaps.CF_Gnomeregan.DynamicMarkers=true
+        assert(Maps:OpenPlace(90))
+        checkCenter(6,6)
+        AtlasMaps.CF_Gnomeregan,AtlasMaps_NPC_DB.CF_Gnomeregan=nil,nil
     end
     local key=era and "CL_TheStockade" or "CF_TheStockade"
     local oldStock=AtlasMaps.CL_TheStockade

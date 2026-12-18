@@ -175,17 +175,12 @@ end
 local atlasScale=668/512
 local markerHalf=6
 local hitSize=(markerHalf*2+4)*atlasScale
--- Optical centers of the printed glyphs in Atlas_ClassicWoW 1.55.00.
--- The wider green 1' already lines up with the standard button center.
-local thaneCenters={
-    [3493]={4,7.5}, [3494]={4,7.5}, [3495]={4,7.5}, [3496]={4,7.5},
-    [10001]={5,7.5}, [281030]={5.5,7},
-}
 function Maps:FillAtlasPanel(view,key)
     view.legendButton:SetShown(key~=nil)
     Layout(view)
     local panel=view.legend
     local data=key and AtlasMaps[key]
+    local centers=data and not data.DynamicMarkers and Maps.atlasCenters[key]
     local entries,markers,count={},{},0
     panel.location:SetText(data and Join(data.Location) or "")
     for _,entry in ipairs(data or {}) do
@@ -225,7 +220,7 @@ function Maps:FillAtlasPanel(view,key)
                 pin.mark:SetPoint("CENTER")
             end
             pin:ClearAllPoints()
-            local center=key=="CF_HallofThanes" and not data.DynamicMarkers and thaneCenters[row[2]]
+            local center=centers and centers[x*512+y]
             local cx=x+(center and center[1] or markerHalf)
             local cy=y+(center and center[2] or markerHalf)
             pin:SetPoint("CENTER",view.canvas,"TOPLEFT",167+cx*atlasScale,-cy*atlasScale)

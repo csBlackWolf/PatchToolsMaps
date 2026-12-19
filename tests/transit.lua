@@ -27,7 +27,7 @@ end
 PatchTools={isForever=true}
 local function client(name,db)
     local m={name=name,db=db or {}}
-    for _,module in ipairs({"TransportCatalog","Transit","TransitMapUtils","TransitComm","TransitPins"}) do
+    for _,module in ipairs({"TransportCatalog","Transit","TransitMapUtils","TransitComm","EntranceIcons","TransitPins"}) do
         assert(loadfile(MAPS_PATH..module..".lua"))("PatchToolsMaps",m)
     end
     active=m; m:InstallTransit()
@@ -125,7 +125,7 @@ CreateFrame=function(_,_,parent)
         GetParent=function(f) return f.parent end,SetParent=function(f,v) f.parent=v end,
         CreateTexture=function() return {SetAllPoints=noop,SetTexture=noop,SetTexCoord=noop} end,
         GetFrameLevel=function(f) return f.level end,SetFrameLevel=function(f,v) f.level=v end,
-        SetSize=noop,ClearAllPoints=noop,SetPoint=function(f,_,_,_,x,y) f.x,f.y=x,y end,
+        IsShown=function(f) return f.shown end,SetSize=function(f,w) f.width=w end,ClearAllPoints=noop,SetPoint=function(f,_,_,_,x,y) f.x,f.y=x,y end,
         Show=function(f) f.shown=true end,Hide=function(f) f.shown=false end}
 end
 now=now-1802
@@ -166,6 +166,10 @@ assert(boat.shown and boat.x==330 and boat.y==-264)
 print("PASS visible Auberdine docks before calibration and vehicle within native map bounds")
 
 local dock=t.pins["293/2"]
+a:SyncMarkerScale(canvas,3)
+assert(dock.width==7 and boat.width==9)
+a:SyncMarkerScale(canvas,1)
+assert(dock.width==21 and boat.width==27)
 local terrainLevel=420
 a.terrainFrame={IsShown=function() return true end,GetFrameLevel=function() return terrainLevel end}
 for _,level in ipairs({420,720}) do
@@ -175,7 +179,7 @@ for _,level in ipairs({420,720}) do
 end
 a.terrainFrame.IsShown=function() return false end
 t:Draw()
-assert(dock.level==canvas:GetFrameLevel()+80 and boat.level>dock.level)
+assert(dock.level==canvas:GetFrameLevel()+3 and boat.level>dock.level)
 print("PASS transport pins above terrain across detail zoom transitions")
 
 for _,flavor in ipairs({"f","e"}) do

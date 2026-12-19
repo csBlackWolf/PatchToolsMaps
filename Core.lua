@@ -83,6 +83,7 @@ function Maps:Attach()
     if type(self.map.OnCanvasScaleChanged)=="function" then
         local lastLayer
         hooksecurefunc(self.map,"OnCanvasScaleChanged",function()
+            self:SyncMarkerScale(self.map:GetCanvas(),self.map.ScrollContainer:GetCanvasScale())
             local layer=self:GetReadyLayerIndex()
             if layer and layer~=lastLayer then lastLayer=layer; Reveal() end
         end)

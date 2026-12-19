@@ -67,9 +67,7 @@ function Maps:RefreshTerrain()
     -- Explored parchment is itself a native pin, above the canvas base level.
     -- Read its assigned level instead of assuming canvas+2 is above map artwork.
     -- Change only our own frame; native pin ordering/input remains untouched.
-    local manager=self.map.GetPinFrameLevelsManager and self.map:GetPinFrameLevelsManager()
-    local exploration=manager and manager:GetValidFrameLevel("PIN_FRAME_LEVEL_MAP_EXPLORATION")
-    local level=type(exploration)=="number" and exploration+1 or self.map:GetCanvas():GetFrameLevel()+2
+    local level=self:TerrainLevel()
     if frame:GetFrameLevel()~=level then frame:SetFrameLevel(level) end
     local layers=C_Map.GetMapArtLayers(self.map:GetMapID())
     local layer=layers and layers[self:GetReadyLayerIndex() or 1]

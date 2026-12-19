@@ -85,6 +85,7 @@ function Maps:LayoutPlaceView()
     local key=width..":"..height..":"..view.zoom..":"..view.panX..":"..view.panY
     if view.layoutKey~=key then
         view.canvas:SetScale(scale)
+        self:SyncMarkerScale(view.canvas,scale)
         view.canvas:ClearAllPoints()
         view.canvas:SetPoint("CENTER",view.viewport,"CENTER",view.panX/scale,view.panY/scale)
         view.layoutKey=key
@@ -268,20 +269,20 @@ local function DoorPosition(door,mapID,regions)
     end
 end
 
-function Maps:UpdateDungeonEntrances()
+function Maps:UpdateDungeonEntrances(level,scale)
     if not self.dungeonPins then return end
     local mapID=self.map:GetMapID()
     local visible=self.map:IsShown() and self:UseCustomFrame() and not self.placeView:IsShown()
     local layers=visible and C_Map.GetMapArtLayers(mapID)
     local layer=layers and layers[self:GetReadyLayerIndex() or 1]
     local regions=self.terrainCatalog[PatchTools.isForever and "forever" or "era"].maps
-    local scale=self.map.ScrollContainer:GetCanvasScale()
     for _,door in ipairs(dungeonDoors) do
         local pin=self.dungeonPins[door.id]
+        if pin:GetFrameLevel()~=level then pin:SetFrameLevel(level) end
         local overview=mapID==door.continent or mapID==947
         if not layer or not (overview or mapID==door.zone or mapID==door.surrounding) then
             pin:Hide()
-        elseif not pin:IsShown() or pin.lastMap~=mapID or pin.lastScale~=scale
+        elseif not pin:IsShown() or pin.lastMap~=mapID
             or pin.lastWidth~=layer.layerWidth or pin.lastHeight~=layer.layerHeight then
             local x,y=DoorPosition(door,mapID,regions)
             if x and y and x>=0 and x<=1 and y>=0 and y<=1 then
@@ -289,8 +290,8 @@ function Maps:UpdateDungeonEntrances()
                 if pin.entranceKind~=kind then self:ApplyEntranceIcon(pin,kind) end
                 pin:ClearAllPoints()
                 pin:SetPoint("CENTER",self.map:GetCanvas(),"TOPLEFT",x*layer.layerWidth,-y*layer.layerHeight)
-                self:SizeEntranceIcon(pin,scale,overview)
-                pin.lastMap,pin.lastScale,pin.lastWidth,pin.lastHeight=mapID,scale,layer.layerWidth,layer.layerHeight
+                self:SizeEntranceIcon(pin,scale,overview,self.map:GetCanvas())
+                pin.lastMap,pin.lastWidth,pin.lastHeight=mapID,layer.layerWidth,layer.layerHeight
                 pin:Show()
             else pin:Hide() end
         end
@@ -298,8 +299,18 @@ function Maps:UpdateDungeonEntrances()
 end
 
 function Maps:UpdatePlaceAnchor()
-    self:UpdateDungeonEntrances()
-    self:UpdateTramEntrances()
+    local scale=self.map.ScrollContainer:GetCanvasScale()
+    if type(scale)~="number" or scale<=0 then
+        self.markerScale=nil
+        for pin in pairs(self.markerPixels or {}) do
+            if pin.ptmCanvas==self.map:GetCanvas() then pin:Hide() end
+        end
+        return
+    end
+    local level=self:WorldMarkerLevel()
+    self:SyncMarkerScale(self.map:GetCanvas(),scale)
+    self:UpdateDungeonEntrances(level,scale)
+    self:UpdateTramEntrances(level,scale)
     local anchor=self.placeAnchor
     if not anchor then return end
     local mapID=self.map:GetMapID()
@@ -307,22 +318,16 @@ function Maps:UpdatePlaceAnchor()
     local x,y=self:GetPlaceAnchorPosition(mapID)
     local wanted=not not (x and PatchTools.isForever and self.map:IsShown() and self:UseCustomFrame()
         and not self.placeView:IsShown())
-    anchor:SetShown(wanted)
-    if not wanted then return end
+    if not wanted then anchor:Hide(); return end
     local layers=C_Map.GetMapArtLayers(mapID)
     local layer=layers and layers[self:GetReadyLayerIndex() or 1]
     if not layer then anchor:Hide(); return end
     anchor:ClearAllPoints()
     -- Entrance supplied by the user at the High Seat, not a guessed dungeon POI.
     anchor:SetPoint("CENTER",self.map:GetCanvas(),"TOPLEFT",layer.layerWidth*x,-layer.layerHeight*y)
-    local scroll=self.map.ScrollContainer
-    local scale=scroll and scroll.GetCanvasScale and scroll:GetCanvasScale() or 1
-    if type(scale)~="number" or scale<=0 then scale=1 end
-    self:SizeEntranceIcon(anchor,scale,overview)
-    -- Pins from other addons may use a higher strata than the canvas images.
-    -- This is our own button, never a change to Blizzard's pin templates.
-    anchor:SetFrameStrata("DIALOG")
-    anchor:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+1000)
+    self:SizeEntranceIcon(anchor,scale,overview,self.map:GetCanvas())
+    if anchor:GetFrameLevel()~=level then anchor:SetFrameLevel(level) end
+    anchor:Show()
 end
 
 function Maps:GetTramEntrancePosition(index,mapID)
@@ -348,26 +353,23 @@ function Maps:GetTramEntrancePosition(index,mapID)
     end
 end
 
-function Maps:UpdateTramEntrances()
+function Maps:UpdateTramEntrances(level,scale)
     if not self.tramEntrances then return end
     local mapID=self.map:GetMapID()
     local visible=self.map:IsShown() and self:UseCustomFrame() and not self.placeView:IsShown()
     local layers=visible and C_Map.GetMapArtLayers(mapID)
     local layer=layers and layers[self:GetReadyLayerIndex() or 1]
-    local scroll=self.map.ScrollContainer
-    local scale=scroll and scroll.GetCanvasScale and scroll:GetCanvasScale() or 1
     for i,stop in ipairs(tramStops) do
         local button=self.tramEntrances[i]
         local x,y=self:GetTramEntrancePosition(i,mapID)
         local wanted=visible and x and layer
-        button:SetShown(not not wanted)
         if wanted then
             button:ClearAllPoints()
             button:SetPoint("CENTER",self.map:GetCanvas(),"TOPLEFT",layer.layerWidth*x,-layer.layerHeight*y)
-            self:SizeEntranceIcon(button,scale,mapID==1415 or mapID==947)
-            button:SetFrameStrata("DIALOG")
-            button:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+1000)
-        end
+            self:SizeEntranceIcon(button,scale,mapID==1415 or mapID==947,self.map:GetCanvas())
+            if button:GetFrameLevel()~=level then button:SetFrameLevel(level) end
+            button:Show()
+        else button:Hide() end
     end
 end
 
@@ -547,6 +549,7 @@ function Maps:InstallPlaces()
     for i,stop in ipairs(tramStops) do
         local entrance=CreateFrame("Button",nil,self.map:GetCanvas())
         local exit=CreateFrame("Button",nil,view.canvas)
+        entrance:Hide()
         self.tramEntrances[i],view.tramExits[i]=entrance,exit
         exit:SetFrameLevel(view.canvas:GetFrameLevel()+10)
         self:ApplyEntranceIcon(entrance,"tramStop"); self:ApplyEntranceIcon(exit,"passage")
@@ -617,8 +620,6 @@ function Maps:InstallPlaces()
     for _,door in ipairs(dungeonDoors) do
         local pin=CreateFrame("Button",nil,self.map:GetCanvas())
         self.dungeonPins[door.id]=pin
-        pin:SetFrameStrata("DIALOG")
-        pin:SetFrameLevel(self.map:GetCanvas():GetFrameLevel()+1000)
         pin:SetScript("OnEnter",function(button)
             GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
             GameTooltip:SetText(InstanceTooltip(door.id))
@@ -631,6 +632,7 @@ function Maps:InstallPlaces()
         end)
         pin:Hide()
     end
+    anchor:Hide()
     self.placeAnchor=anchor
     self:ApplyEntranceIcon(anchor,"dungeon")
     anchor:SetScript("OnClick",function()
@@ -647,18 +649,28 @@ function Maps:InstallPlaces()
     self.placesDriver=driver
     local time=0
     driver:SetScript("OnUpdate",function(_,dt)
+        self:SyncMarkerScale(self.map:GetCanvas(),self.map.ScrollContainer:GetCanvasScale())
         time=time+dt
         if time>=.1 then time=0; self:UpdatePlaceAnchor(); if not self:UseCustomFrame() then self:ClosePlace() end end
     end)
     self.playerPlaceID=self:GetPlayerPlaceID()
+    local function RefreshMarkers()
+        self:UpdatePlaceAnchor()
+        if self.Transit.routes then self.Transit:Draw() end
+    end
     self.map:HookScript("OnShow",function()
+        RefreshMarkers()
         -- Native OnShow can still change the base map and close custom views.
         -- Select after that layout; never force the map window to open.
         C_Timer.After(0,function()
             if self.map:IsShown() then self:FollowPlayerPlace(true) end
         end)
     end)
-    self.map:HookScript("OnHide",function() self:ClosePlace(); anchor:Hide(); for _,button in ipairs(self.tramEntrances) do button:Hide() end end)
-    hooksecurefunc(self.map,"OnMapChanged",function() self:ClosePlace(); self:UpdatePlaceAnchor() end)
-    self:UpdatePlaceAnchor()
+    self.map:HookScript("OnHide",function()
+        self:ClosePlace()
+        self.markerScale=nil
+        for pin in pairs(self.markerPixels or {}) do pin:Hide() end
+    end)
+    hooksecurefunc(self.map,"OnMapChanged",function() self:ClosePlace(); RefreshMarkers() end)
+    RefreshMarkers()
 end

@@ -27,15 +27,58 @@ function Maps:ApplyEntranceIcon(button,kind)
     self:SizeEntranceIcon(button,1)
 end
 
-function Maps:SizeEntranceIcon(button,scale,overview)
+function Maps:SizeEntranceIcon(button,scale,overview,canvas)
     if type(scale)~="number" or scale<=0 then scale=1 end
     local portal=button.entranceKind=="dungeon" or button.entranceKind=="raid"
     local size=overview and (button.entranceKind=="tramStop" and 22 or 16) or portal and 32 or button.entranceKind=="tramStop" and 32 or 20
-    button:SetSize(size/scale,size/scale)
+    if canvas then self:SizeMarker(button,canvas,size,scale)
+    else button:SetSize(size/scale,size/scale); button.ptmSize=nil end
     if rawget(button,"entranceBadge") then
         local badgeSize=overview and 14 or 20
         button.entranceBadge:SetSize(badgeSize/scale,badgeSize/scale)
         button.entranceBadge:ClearAllPoints()
         button.entranceBadge:SetPoint("BOTTOMRIGHT",button,"BOTTOMRIGHT",(overview and 5 or 8)/scale,-3/scale)
+    end
+end
+
+-- Share the exploration reference even before the first terrain refresh.
+function Maps:TerrainLevel()
+    local manager=self.map.GetPinFrameLevelsManager and self.map:GetPinFrameLevelsManager()
+    local exploration=manager and manager:GetValidFrameLevel("PIN_FRAME_LEVEL_MAP_EXPLORATION")
+    return type(exploration)=="number" and exploration+1 or self.map:GetCanvas():GetFrameLevel()+2
+end
+
+function Maps:WorldMarkerLevel()
+    local level=self:TerrainLevel()
+    local terrain=self.terrainFrame
+    if terrain and terrain:IsShown() then level=math.max(level,terrain:GetFrameLevel()) end
+    return level+1
+end
+
+-- Keep only our own buttons here. Zoom changes need no route projection,
+-- artwork lookup, or enumeration of native and third-party pins.
+local function Resize(pin,pixels,scale)
+    local size=pixels/scale
+    if pin.ptmSize~=size then
+        pin:SetSize(size,size)
+        pin.ptmSize=size
+    end
+end
+
+function Maps:SizeMarker(pin,canvas,pixels,scale)
+    self.markerPixels=self.markerPixels or {}
+    self.markerPixels[pin]=pixels
+    pin.ptmCanvas=canvas
+    Resize(pin,pixels,scale)
+end
+
+function Maps:SyncMarkerScale(canvas,scale)
+    if not self.markerPixels or type(scale)~="number" or scale<=0 then return end
+    if canvas==self.map:GetCanvas() then
+        if self.markerScale==scale then return end
+        self.markerScale=scale
+    end
+    for pin,pixels in pairs(self.markerPixels) do
+        if pin.ptmCanvas==canvas and pin:IsShown() then Resize(pin,pixels,scale) end
     end
 end

@@ -2271,6 +2271,38 @@ do
     map.GetMapID=function() return 1453 end
     Maps:UpdatePlaceAnchor()
     assert(Maps.dungeonPins[34]:IsShown())
+    do
+        local pin,station=Maps.dungeonPins[34],Maps.tramEntrances[1]
+        local manager,previous=map.GetPinFrameLevelsManager,scroll.currentScale
+        map.GetPinFrameLevelsManager=function() return {
+            GetValidFrameLevel=function(_,kind)
+                assert(kind=="PIN_FRAME_LEVEL_MAP_EXPLORATION")
+                return 2000
+            end,
+        } end
+        Maps:UpdatePlaceAnchor()
+        assert(pin:GetFrameLevel()==2002 and station:GetFrameLevel()==2002)
+        local point=pin.points[1]
+        for _,scale in ipairs({.65,4.7,1.3}) do
+            scroll.currentScale=scale
+            map:OnCanvasScaleChanged()
+            assert(math.abs(pin:GetWidth()*scale-32)<.00001)
+            assert(math.abs(station:GetWidth()*scale-32)<.00001)
+            assert(pin.points[1]==point,'scale changes must not reproject the entrance')
+        end
+        scroll.currentScale=2
+        Maps.placesDriver.scripts.OnUpdate(nil,.001)
+        assert(pin:GetWidth()==16 and station:GetWidth()==16)
+        map:Hide()
+        assert(not pin:IsShown() and not station:IsShown())
+        map:Show()
+        assert(pin:IsShown() and math.abs(pin:GetWidth()*scroll:GetCanvasScale()-32)<.00001)
+        scroll.currentScale=0
+        Maps:UpdatePlaceAnchor()
+        assert(not pin:IsShown() and not station:IsShown())
+        map.GetPinFrameLevelsManager,scroll.currentScale=manager,previous
+        Maps:UpdatePlaceAnchor()
+    end
     local door=Maps.dungeonPins[34].points[1]
     local art=C_Map.GetMapArtLayers(1453)[1]
     local x,y=door[4]/art.layerWidth,-door[5]/art.layerHeight

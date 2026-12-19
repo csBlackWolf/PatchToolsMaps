@@ -4,55 +4,57 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PatchToolsMaps · Fehler melden</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101719;color:#eceddf;font:17px/1.55 system-ui}
-main{width:min(92%,620px);margin:7vh auto}small,a{color:#efc679}h1{font-size:2rem;margin:.5rem 0}
-textarea,button{display:block;width:100%;border-radius:8px;font:inherit;padding:.75rem}
-textarea{background:#1b272b;color:white;border:1px solid #879d99;margin:8px 0}
-button{background:#efc679;color:#151c20;font-weight:bold;border:0;cursor:pointer;margin-top:1rem}
-button:disabled{opacity:.55;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#97e3cb}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#193137,#0d1518 72%);color:#f5f2e7;font:16px/1.5 system-ui;min-height:100vh}
+main{width:min(92%,610px);margin:auto;padding:6vh 0}header{color:#f6cb83;letter-spacing:2px;font-weight:bold;font-size:13px}h1{font-size:clamp(28px,6vw,40px);margin:8px 0}
+p{color:#c3d3d5}section{border:1px solid #445960;background:#142327;border-radius:16px;padding:22px;margin:20px 0}
+textarea,button{display:block;width:100%;border-radius:8px;font:inherit;padding:12px}
+textarea{background:#091619;color:white;border:1px solid #799e9f;margin:10px 0;resize:vertical;font:15px/1.5 monospace}
+button{background:#f6cb83;color:#151c20;font-weight:bold;border:0;cursor:pointer;margin-top:16px}
+button:disabled{opacity:.55;cursor:default}#status{color:#9ce2c9;overflow-wrap:anywhere}small,a{color:#c3d3d5}a{display:inline-block;margin-top:16px}code{color:#f6cb83}
 </style>
 <main>
-<small>PATCHTOOLS MAPS</small>
+<header>◆ PATCHTOOLS MAPS</header>
 <h1>Fehler melden</h1>
-<p>Öffne in WoW das Karten-Schnellmenü und wähle „Kartendiagnose öffnen“. Kopiere den Bericht hierher.</p>
-<label for="input">Bericht oder PTM1-Code</label>
-<textarea id="input" rows="4" maxlength="16000" spellcheck="false"></textarea>
-<p>Nur die folgende Kennung wird zusammen mit der Bot-Prüfung gesendet. Spielversion, Build, Addon-Version und Fehlerstelle werden auf GitHub öffentlich.</p>
-<pre id="preview">Noch keine Kennung</pre>
+<p>Öffne in WoW mit <code>/ptmaps report</code> die Kartendiagnose und kopiere den markierten Text. Du brauchst kein GitHub-Konto.</p>
+<section>
+<label for="input"><b>Bericht oder PTM1-Code</b></label>
+<textarea id="input" rows="4" maxlength="16000" autocomplete="off" spellcheck="false" placeholder="Hier mit Strg + V einfügen"></textarea>
+<div role="status" id="status">Die Vorschau erscheint nach dem Einfügen.</div>
 <div id="captcha"></div>
-<button id="send" disabled>Öffentlich melden</button>
-<p id="status" role="status">Lokaler Entwurf · Versand deaktiviert</p>
-<a href="https://github.com/csBlackWolf/PatchTools/issues/new?template=bug_report.yml&amp;addon=PatchToolsMaps">Alternativ mit GitHub-Konto melden</a>
+<button id="send" disabled>Privat melden</button>
+</section>
+<small>Der Browser liest nur die Fehlerkennung aus. Beim Melden gehen Spielvariante, Addon-Version, Build und Fehlerstelle an das PatchTools-Team. Gleiche Fehler werden pro Tag gezählt. Der Berichtstext bleibt im Browser. Cloudflare verarbeitet Verbindungsdaten und prüft beim Senden mit Turnstile auf Bots.</small><br>
+<a href="https://github.com/csBlackWolf/PatchTools/issues/new?template=bug_report.yml&amp;addon=PatchToolsMaps">Alternativ öffentlich auf GitHub melden ↗</a>
 </main>
-<script type="module">
-const endpoint="", sitekey="";
+<script>
 const el=id=>document.getElementById(id);
-let code="",token="",busy=false;
-function refresh(){
-  code=el("input").value.split(/\r?\n/).find(line=>/^PTM1\|[FE]\|[\w.-]+\|\d+\|[\w:]+$/.test(line))||"";
-  el("preview").textContent=code||"Keine PTM1-Kennung gefunden";
-  el("send").disabled=busy||!token||!code;
+const input=el("input"),statusBox=el("status"),send=el("send");
+let code="";
+input.oninput=()=>{
+ code=input.value.split(/\r?\n/).map(s=>s.trim()).find(s=>/^PTM1\|[FE]\|[\w.-]{1,28}\|\d{5,6}\|[\w:]{1,40}$/.test(s))||"";
+ send.disabled=!code;
+ if(!code){statusBox.textContent="Keine Fehlerkennung gefunden. Kopiere den Bericht nach einem Fehler oder nutze GitHub.";return}
+ const [,client,version,build,fault]=code.split("|");
+ statusBox.textContent=[client==="F"?"Forever":"Classic Era",version,"Build "+build,fault].join(" · ");
+};
+function fail(){statusBox.textContent="Meldung nicht bestätigt. Bitte lade die Seite neu oder nutze GitHub."}
+async function submit(token){
+ try{
+ const res=await fetch("/report",{method:"POST",body:code+"\n"+token,credentials:"omit"});
+ if(res.status===201){statusBox.textContent="Danke! Deine Meldung ist privat eingegangen.";send.textContent="Gesendet"}
+ else if(res.status===429)statusBox.textContent="Das Tageslimit ist erreicht. Bitte versuche es morgen noch einmal.";
+ else fail()
+ }catch{fail()}
 }
-el("input").oninput=refresh;
-if(endpoint && sitekey){
-  el("status").textContent="Für die Bot-Prüfung wird Cloudflare Turnstile geladen.";
-  const script=document.createElement("script");
-  script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-  script.onload=()=>window.turnstile.render("#captcha",{sitekey,action:"ptm_report",
-    callback:t=>{token=t;refresh()},"expired-callback":()=>{token="";refresh()}});
-  document.head.append(script);
-}
-el("send").onclick=async()=>{
-  if(!token||!code||busy)return;
-  busy=true;refresh();
-  const status=el("status");
-  status.textContent="Meldung wird geprüft …";
-  try{
-    const r=await fetch(endpoint,{method:"POST",body:code+"\n"+token,credentials:"omit"});
-    status.textContent=r.status===201?"Danke, das GitHub-Issue wurde erstellt.":r.status===429?"Schon gemeldet oder Tageslimit erreicht.":"Meldung konnte nicht erstellt werden.";
-    if(r.status===201)return;
-  }catch{status.textContent="Keine Bestätigung erhalten."}
-  busy=false;token="";refresh();window.turnstile.reset();
+send.onclick=()=>{
+ if(!code||send.disabled)return;
+ send.disabled=true;input.value="";input.disabled=true;
+ statusBox.textContent="Cloudflare prüft die Anfrage …";
+ const script=document.createElement("script");
+ script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+ script.onerror=fail;
+ script.onload=()=>window.turnstile.render("#captcha",{sitekey:"0x4AAAAAAG2-OYIpgmX8kiX5",action:"ptm_report",callback:submit,"error-callback":fail,"expired-callback":fail});
+ document.head.append(script);
 };
 </script>
 </html>

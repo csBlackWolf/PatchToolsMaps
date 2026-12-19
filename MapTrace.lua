@@ -98,7 +98,7 @@ local function Snapshot(lines)
     local ok,db=pcall(bg.GetDB,bg)
     local valid,session=pcall(bg.GetSessionId,bg)
     if not ok or type(db)~="table" or not valid or type(session)~="number" or session<0 then return end
-    local seen,count={},0
+    local seen,count,newest={},0,nil
     for i=#db,math.max(1,#db-99),-1 do
         local entry=db[i]
         if type(entry)=="table" and not entry.source and entry.session==session then
@@ -109,12 +109,14 @@ local function Snapshot(lines)
             end
             if fault and not seen[fault] then
                 lines[#lines+1]="BugGrabber session: "..fault
+                newest=newest or fault
                 seen[fault]=true
                 count=count+1
                 if count==12 then break end
             end
         end
     end
+    return newest
 end
 
 function Maps:MapReport(manual)
@@ -126,13 +128,13 @@ function Maps:MapReport(manual)
     lines[#lines+1]="Recording="..tostring(self.db.mapTrace==true).." customFrame="..tostring(self.db.customFrame==true)
     if manual then
         local ids=self.sessionFaults or {}
-        if #ids>0 then
+        local recent=Snapshot(lines)
+        if #ids>0 or recent then
             local code=table.concat({"PTM1",PatchTools.isForever and "F" or "E",self.version,
-                tostring(tonumber(build) or 0),ids[#ids]},"|")
+                tostring(tonumber(build) or 0),ids[#ids] or recent},"|")
             lines[#lines+1]=code
         end
         for _,id in ipairs(ids) do lines[#lines+1]="Detected: "..id end
-        Snapshot(lines)
     end
     if not self.db.mapTrace then return table.concat(lines,"\n") end
     for _,key in ipairs({"AuraEditMode","AuraMawBuffs","AuraSecret","AuraCombat","AuraOutsideCombat","AuraMapOpen","AuraMapClosed","Refresh","Terrain","Transport","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","LuaErrors"}) do
@@ -257,10 +259,10 @@ function Maps:OpenMapTrace()
         f:SetBackdropColor(.045,.04,.035,.99)
         local function label(key,y,font)
             local l=f:CreateFontString(nil,"OVERLAY",font)
-            l:SetPoint("TOP",0,y); l:SetWidth(560); l:SetText(self:T(key))
+            l:SetPoint("TOP",0,y); l:SetWidth(560); l:SetText(self:T(key)); return l
         end
         label("TRACE_WINDOW",-16,"GameFontNormalLarge")
-        label("TRACE_HELP",-48,"GameFontHighlightSmall")
+        f.help=label("TRACE_HELP",-48,"GameFontHighlightSmall")
         local function field(y,h,multi)
             local edit=CreateFrame("EditBox",nil,f,"BackdropTemplate")
             edit:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"})
@@ -303,8 +305,11 @@ function Maps:OpenMapTrace()
     f.done:SetShown(self.db.mapTrace==true)
     f.rounds,f.newTrips=stats.rounds or 0,{}
     f.faults,f.samples=stats.faults or 0,stats.samples or 0
-    f.url:SetText(url..(PatchTools.isForever and "Forever" or "Classic%20Era"))
-    f.report:SetText(self:MapReport(true))
+    local report=self:MapReport(true)
+    local private=report:find("PTM1|",1,true)
+    f.help:SetText(self:T(private and "TRACE_PRIVATE" or "TRACE_HELP"))
+    f.url:SetText(private and "https://reports.taskwolf.de/" or url..(PatchTools.isForever and "Forever" or "Classic%20Era"))
+    f.report:SetText(report)
     self.faultPending=nil
     f:SetScale(math.min(1,(UIParent:GetWidth()-20)/610,(UIParent:GetHeight()-20)/515))
     f:Show(); f.scroll:SetVerticalScroll(0); f.report:SetFocus(); f.report:HighlightText()

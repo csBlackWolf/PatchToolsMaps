@@ -6,27 +6,27 @@ export function parse(code) {
   const fields=code.split("|");
   const [schema,client,version,build,fault]=fields;
   if (fields.length!==5 || schema!=="PTM1" || !/^[EF]$/.test(client)
-      || version!=="0.4.0-terrain.41" || !/^[1-9]\d{4,5}$/.test(build)) return;
+      || !/^0\.4\.0-terrain\.(41|42)$/.test(version) || !/^[1-9]\d{4,5}$/.test(build)) return;
   if (!faults.has(fault) && !(files.has(fault.split(":")[0]) && /^[A-Za-z]+:[1-9]\d{0,5}$/.test(fault))) return;
-  const game=client==="F" ? "Forever" : "Classic Era";
-  return {
-    key:[client,version,fault].join("|"),
-    title:"[PTM] "+game+" – "+fault,
-    body:["### Addon / Modul","PatchToolsMaps","### WoW-Version",game,
-      "### Addon-Version",version,"### Fehlerkennung",fault,"### Build",build,
-      "Kontolose Meldung. Die Fehlerkennung wurde formal geprüft. Der Fehler ist noch unbestätigt."].join("\n\n"),
-    labels:["status: new","bug"]
-  };
+  return [client,version,Number(build),fault];
 }
 
-// A single conditional insert reserves the daily quota before any GitHub write.
-export const reserve="INSERT OR IGNORE INTO reports(day, signature) SELECT ?, ? WHERE (SELECT COUNT(*) FROM reports WHERE day=?) < 10";
+const host="reports.taskwolf.de";
+export const schema="CREATE TABLE IF NOT EXISTS reports(day INTEGER,client TEXT,version TEXT,build INTEGER,fault TEXT,hits INTEGER,PRIMARY KEY(day,client,version,build,fault))";
+export const insert="INSERT INTO reports SELECT ?,?,?,?,?,1 WHERE (SELECT COUNT(*) FROM reports WHERE day=?)<500 ON CONFLICT(day,client,version,build,fault) DO UPDATE SET hits=min(9999,hits+1)";
 export default {
   async fetch(req,env) {
-    if (!env.ORIGIN || req.headers.get("Origin")!==env.ORIGIN || new URL(req.url).pathname!=="/report") return new Response(null,{status:403});
-    const reply=status=>new Response(null,{status,headers:{"Access-Control-Allow-Origin":env.ORIGIN,"Cache-Control":"no-store"}});
-    if (req.method!=="POST") return reply(405);
-    if (!env.DB || !env.TURNSTILE_SECRET || !env.GITHUB_TOKEN) return reply(503);
+    const url=new URL(req.url);
+    const reply=status=>new Response(null,{status,headers:{"Cache-Control":"no-store"}});
+    if(url.origin!=="https://"+host) return reply(404);
+    if(req.method==="GET" && url.pathname==="/") return new Response(page,{headers:{
+      "Content-Type":"text/html; charset=UTF-8","Cache-Control":"no-store","Referrer-Policy":"strict-origin",
+      "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline' https://challenges.cloudflare.com; style-src 'unsafe-inline'; frame-src https://challenges.cloudflare.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    }});
+    if(url.pathname!=="/report") return reply(404);
+    if(req.method!=="POST")return reply(405);
+    if(req.headers.get("Origin")!==url.origin)return reply(403);
+    if(!env.DB||!env.TURNSTILE_SECRET)return reply(503);
     if (!/^text\/plain\b/i.test(req.headers.get("Content-Type")||"") || !req.body) return reply(400);
     try {
       const reader=req.body.getReader();
@@ -45,16 +45,16 @@ export default {
         method:"POST",body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:token})
       });
       const result=await check.json();
-      if (!check.ok || result.success!==true || result.action!=="ptm_report" || result.hostname!==new URL(env.ORIGIN).hostname) return reply(403);
+      if (!check.ok || result.success!==true || result.action!=="ptm_report" || result.hostname!==host) return reply(403);
       const day=Math.floor(Date.now()/86400000);
-      const {key,...payload}=issue;
-      const slot=await env.DB.prepare(reserve).bind(day,key,day).run();
-      if (slot.meta.changes!==1) return reply(429);
-      const posted=await fetch("https://api.github.com/repos/csBlackWolf/PatchTools/issues",{
-        method:"POST",redirect:"error",headers:{"Authorization":"Bearer "+env.GITHUB_TOKEN,
-          "User-Agent":"PatchToolsMaps-reports","Content-Type":"application/json"},body:JSON.stringify(payload)
-      });
-      return reply(posted.status===201 ? 201 : 502);
+      const db=env.DB;
+      await db.prepare(schema).run();
+      const [,slot]=await db.batch([
+        db.prepare("DELETE FROM reports WHERE day<=?").bind(day-30),
+        db.prepare(insert).bind(day,...issue,day)
+      ]);
+      return reply(slot.meta.changes===1?201:429);
     } catch { return reply(503); }
   }
 };
+const page="__HTML__";

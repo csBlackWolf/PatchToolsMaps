@@ -2103,6 +2103,7 @@ do
     local quick=OpenDropdown(Maps.placesDropdown)
     assert(#quick==8 and quick[8].text==Maps:T("TRACE_EXPORT"))
     quick[8].func()
+    assert(Maps.traceWindow.url:GetText():find("template=bug_report.yml",1,true))
     assert(Maps.traceWindow:IsShown() and not Maps.traceWindow.done:IsShown() and not Maps.db.mapStats)
     Maps.traceWindow:Hide()
     UnitPosition=function() return 0,0,0,3065 end
@@ -2510,8 +2511,8 @@ do
     Maps:RecordArrival(241,1,1502,374)
     callbacks.SetItemRef(nil,"addon:PatchToolsMaps:report")
     local f=Maps.traceWindow
-    assert(f:IsShown() and f.url:GetText():find("PatchTools/issues/new?template=bug_report.yml&addon=PatchToolsMaps&game=",1,true))
-    assert(f.url:GetText():find(era and "Classic%20Era" or "Forever",1,true))
+    assert(f:IsShown() and f.url:GetText()=="https://reports.taskwolf.de/")
+    assert(f.help:GetText()==Maps:T("TRACE_PRIVATE"))
     assert(chat[1]:find(Maps:T("TRACE_FAULT"),1,true))
     local text=f.report:GetText()
     assert(text:find("Lua Places:164 x1",1,true) and not text:find("PrivateName"))
@@ -2533,6 +2534,7 @@ do
     BugGrabber.GetSessionId=function() return 7 end
     SlashCmdList.PATCHTOOLSMAPS("report")
     local report=f.report:GetText()
+    assert(f.url:GetText()=="https://reports.taskwolf.de/" and report:find("PTM1|",1,true))
     assert(report:find("AuraMawBuffs") and report:find("AuraEditMode") and not report:find("AuraSecret"))
     assert(report:find("AtlasPanel:42") and not report:find("PrivateName") and not Maps.db.mapStats and not Maps.db.mapTrace)
     local n=#chat

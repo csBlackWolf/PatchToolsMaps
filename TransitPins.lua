@@ -8,7 +8,8 @@ end
 function T:StopText(id,index,now)
     local route=self.routes[id]
     local info=C_Map.GetMapInfo(route.zones[index])
-    local seconds,docked=self:Wait(id,route.stops[index],now)
+    local seconds,docked,clock=self:Wait(id,route.stops[index],now)
+    if Maps.db.mapTrace and seconds then Maps:CheckClock(id,clock,"Countdown") end
     local event=seconds and Maps:T(docked and "TRANSIT_DEPART" or "TRANSIT_ARRIVE",
         math.floor(seconds/60),math.floor(seconds%60)) or Maps:T("TRANSIT_UNKNOWN")
     return (info and info.name or route.name).." · "..event
@@ -17,15 +18,16 @@ end
 function T:TramText(station)
     if not self.routes then return end
     local now=self:Now()
-    local best,docked
+    local best,docked,bestID,clock
     for id=1,2 do
         for index,stop in ipairs(self.routes[id].stops) do
             if self.routes[id].zones[index]==station then
-                local wait,at=self:Wait(id,stop,now)
-                if wait and (not best or (at and not docked) or (at==docked and wait<best)) then best,docked=wait,at end
+                local wait,at,candidate=self:Wait(id,stop,now)
+                if wait and (not best or (at and not docked) or (at==docked and wait<best)) then best,docked,bestID,clock=wait,at,id,candidate end
             end
         end
     end
+    if Maps.db.mapTrace and best then Maps:CheckClock(bestID,clock,"Countdown") end
     if best then return Maps:T(docked and "TRAM_TIMER_DEPART" or "TRAM_TIMER_ARRIVE",math.ceil(best)) end
 end
 
@@ -107,7 +109,8 @@ function T:Draw()
     local scale=special and view.canvas:GetScale() or map.ScrollContainer:GetCanvasScale()
     self.drawPass=(self.drawPass or 0)+1
     local stopLevel=special and canvas:GetFrameLevel()+80 or Maps:WorldMarkerLevel()
-    local function draw(id,index,x,y,w,h,size)
+    local now=self:Now()
+    local function draw(id,index,x,y,w,h,size,clock)
         if not x or x<0 or x>1 or y<0 or y>1 or not scale or scale<=0 then return end
         local p=self:Pin(id.."/"..(index or 0),id,index,canvas)
         p.pass=self.drawPass
@@ -121,25 +124,27 @@ function T:Draw()
             p:SetPoint("CENTER",canvas,"TOPLEFT",px,py)
         end
         p:Show()
+        if not index and Maps.db.mapTrace then
+            Maps:CheckClock(id,clock,"Position")
+        end
         if GameTooltip:IsOwned(p) then p:GetScript("OnEnter")(p) end
     end
-    local now=self:Now()
     if self.dockMap~=mapID then
         self.dockMap=mapID
         self.dockLocations={}
     end
     for id,route in pairs(self.routes) do
-        local phase,_,lane=self:Phase(id,now)
+        local phase,_,lane,clock=self:Phase(id,now)
         if route.kind=="tram" then
             if phase and Maps.db.tramTimerTest then
                 local _,_,west=self:Position(id,phase)
                 if west and special then
                     local b=view.data.bounds
-                    draw(id,nil,(b.west-lane)/(b.west-b.east),(b.north+west)/(b.north-b.south),1002,668,27)
+                    draw(id,nil,(b.west-lane)/(b.west-b.east),(b.north+west)/(b.north-b.south),1002,668,27,clock)
                 elseif west and layer and (mapID==947 or mapID==1415) then
                     local f=math.max(0,math.min(1,(west+11.4)/2482.28))
                     local x,y=project(mapID,0,-4839.8+f*(-8351.7+4839.8),-1321+f*(521.5+1321))
-                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,25)
+                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,25,clock)
                 end
             end
         elseif layer then
@@ -157,7 +162,7 @@ function T:Draw()
                 local world,n,w=self:Position(id,phase)
                 if world then
                     local x,y=project(mapID,world,n,w)
-                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,27)
+                    draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,27,clock)
                 end
             end
         end

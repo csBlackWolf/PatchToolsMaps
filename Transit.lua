@@ -15,6 +15,7 @@ function Transit:Accept(id, observed, phase, period, lane, now, own)
     if route.kind=="tram" and math.abs(period-route.period)>.01 then return end
     local prev=self.clocks[id]
     if prev and (prev.t>=observed or (not own and prev.own and now-prev.t<90)) then return end
+    if Maps.db.mapTrace then Maps:CheckMap(own and "OwnClock" or "PTMClock") end
     self.clocks[id]={t=observed,phase=phase,period=period,lane=lane,own=own}
     return true
 end
@@ -28,8 +29,9 @@ end
 
 function Transit:Phase(id,now)
     local phase,scale,lane=self:ImportedPhase(id,now)
-    if phase then return phase,scale,lane end
-    return self:LocalPhase(id,now)
+    if phase then return phase,scale,lane,self.imported[id] end
+    phase,scale,lane=self:LocalPhase(id,now)
+    return phase,scale,lane,self.clocks[id]
 end
 
 function Transit:Position(id,phase)
@@ -47,12 +49,12 @@ end
 
 function Transit:Wait(id,stop,now)
     local wait,at=self:ImportedPhase(id,now,stop)
-    if wait then return wait,at end
+    if wait then return wait,at,self.imported[id] end
     local phase,scale=self:LocalPhase(id,now)
     if not phase then return end
     local after=(phase-stop[1])%self.routes[id].period
-    if after<stop[2] then return (stop[2]-after)/scale,true end
-    return (self.routes[id].period-after)/scale,false
+    if after<stop[2] then return (stop[2]-after)/scale,true,self.clocks[id] end
+    return (self.routes[id].period-after)/scale,false,self.clocks[id]
 end
 
 function Transit:BuildGates()

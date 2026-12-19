@@ -75,12 +75,14 @@ function Maps:RefreshTerrain()
     local key=tostring(data)..":"..layer.layerWidth..":"..layer.layerHeight
     if self.terrainLayoutKey~=key then
         local plan=self.TerrainGeometry.Plan(data.tiles,data.bounds,layer.layerWidth,layer.layerHeight)
+        local loaded=#plan>0
         for i,row in ipairs(plan) do
             local texture=self.terrainTextures[i]
             if not texture then texture=frame:CreateTexture(nil,"ARTWORK"); self.terrainTextures[i]=texture end
-            self:ApplyMapImageTile(texture,row)
+            if self:ApplyMapImageTile(texture,row)==false then loaded=false end
         end
         for i=#plan+1,#self.terrainTextures do self.terrainTextures[i]:Hide() end
+        if self.db.mapTrace then self:CheckMap("TerrainTiles",loaded) end
         self.terrainLayoutKey=key
     end
     self.terrainBackground:SetShown(data.interior==true)

@@ -27,7 +27,7 @@ end
 PatchTools={isForever=true}
 local function client(name,db)
     local m={name=name,db=db or {}}
-    for _,module in ipairs({"TransportCatalog","Transit","TransitMapUtils","TransitComm","EntranceIcons","TransitPins"}) do
+    for _,module in ipairs({"TransportCatalog","Transit","TransitMapUtils","TransitComm","EntranceIcons","TransitPins","MapTrace"}) do
         assert(loadfile(MAPS_PATH..module..".lua"))("PatchToolsMaps",m)
     end
     active=m; m:InstallTransit()
@@ -200,7 +200,8 @@ print("PASS transport pins above terrain across detail zoom transitions")
 
 for _,flavor in ipairs({"f","e"}) do
     PatchTools.isForever=flavor=="f"
-    local m=client("Listener")
+    local m=client("Listener",{mapTrace=true})
+    m.version="synthetic"
     local tr=m.Transit
     local stamp=math.floor(tr:Now())
     local function receive(key,offset,time,sender)
@@ -216,6 +217,18 @@ for _,flavor in ipairs({"f","e"}) do
     local wait,at=tr:Wait(241,tr.routes[241].stops[2],stamp)
     assert(at and math.abs(wait-50)<.002)
     assert(math.abs(tr:Phase(241,stamp)-192.9)<.002)
+    receive(4,p)
+    tr:Wait(241,tr.routes[241].stops[2],stamp)
+    function m:T(k) return k end
+    assert(not m:MapReport():find("MUCountdown",1,true))
+    tr:StopText(241,2,stamp)
+    tr:StopText(241,2,stamp)
+    local report=m:MapReport()
+    for _,key in ipairs({"MUAccepted","MUCountdown","MUOld","MUMalformed","MURoute","MURealm","MUFlavor","MUExpired","MUFuture","MUOffset"}) do
+        assert(report:find("Check "..key.." n=1 ",1,true),key)
+    end
+    assert(report:find("Clock 241 source=MapUtils age=0s",1,true))
+    assert(not report:find("Peer") and not report:find("TestRealm"))
     assert(not tr:Phase(241,stamp+1801))
     tr:Receive("PTMTransit1",tr.scope.."|Q","GUILD","Peer")
     assert(not tr.pending[241] and not tr.clocks[241])

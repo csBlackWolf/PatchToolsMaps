@@ -18,7 +18,10 @@ function Maps:FlushZoneFollow()
     -- A loading screen may briefly have no best map. Only use a confirmed
     -- current location; never take a stale queued destination after a teleport.
     local current=self:GetPlayerMapID()
-    if current and current~=pending.from then self.map:SetMapID(current) end
+    if current and current~=pending.from then
+        self.map:SetMapID(current)
+        if self.db.mapTrace then self:CheckMap("ZoneFollow",self.map:GetMapID()==current) end
+    end
 end
 
 function Maps:PlayerZoneChanged()

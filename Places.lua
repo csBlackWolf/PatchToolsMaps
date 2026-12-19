@@ -245,7 +245,7 @@ function Maps:ZoomPlace(delta)
     self:LayoutPlaceView()
 end
 
-function Maps:OpenPlace(id)
+local function OpenPlace(self,id)
     local places=self:GetPlaces()
     local key=AtlasKey(id)
     local data=key and {atlasKey=key} or (id=="tram" and places and places.tram)
@@ -279,6 +279,14 @@ function Maps:OpenPlace(id)
     for i=#plan+1,#view.textures do view.textures[i]:Hide() end
     view:Show(); self:LayoutPlaceView(); self:UpdatePlaceAnchor()
     return true
+end
+
+function Maps:OpenPlace(id)
+    local opened=OpenPlace(self,id)
+    if self.db.mapTrace then
+        self:CheckMap(id=="tram" and "TramView" or "Atlas",opened and self.placeView:IsShown() and self.placeView.placeID==id)
+    end
+    return opened
 end
 
 -- Surface access points. Stormwind has different city-map bounds in Era
@@ -342,7 +350,12 @@ function Maps:UpdateDungeonEntrances(level,scale)
         elseif not pin:IsShown() or pin.lastMap~=mapID
             or pin.lastWidth~=layer.layerWidth or pin.lastHeight~=layer.layerHeight then
             local x,y=DoorPosition(door,mapID,regions)
-            if x and y and x>=0 and x<=1 and y>=0 and y<=1 then
+            local valid=x and y and x>=0 and x<=1 and y>=0 and y<=1
+            if self.db.mapTrace and (valid or pin.failedProjection~=mapID) then
+                self:CheckMap("PortalPosition",not not valid)
+            end
+            pin.failedProjection=not valid and mapID or nil
+            if valid then
                 local kind=door.raid and "raid" or "dungeon"
                 if pin.entranceKind~=kind then self:ApplyEntranceIcon(pin,kind) end
                 pin:ClearAllPoints()

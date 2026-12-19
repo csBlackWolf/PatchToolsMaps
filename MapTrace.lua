@@ -8,6 +8,72 @@ local function Stats(self)
     end
     return stats
 end
+-- Only fixed check names and aggregate outcomes are exported. No packet,
+-- sender, player location, waypoint label or arbitrary SavedVariables fields.
+local checks={"Zoom","ZoomRestore","ParentFit","ZoneFollow","PlayerFollow","RevealTiles",
+    "TerrainTiles","PortalPosition","MarkerSize","Atlas","AtlasLoot","TramView",
+    "TomTom","BlizzardPin","WaypointUnavailable","PTMClock","OwnClock",
+    "MUReceived","MUAccepted","MUMalformed","MURealm","MUFlavor","MURoute",
+    "MUExpired","MUFuture","MUOffset","MUOld","MUCountdown","MUPosition",
+    "OwnCountdown","PTMCountdown","OwnPosition","PTMPosition"}
+local allowedCheck={}
+for _,key in ipairs(checks) do allowedCheck[key]=true end
+function Maps:CheckMap(key,passed)
+    if not self.db or not self.db.mapTrace or not allowedCheck[key] then return end
+    local stats=Stats(self)
+    stats.checks=stats.checks or {}
+    local row=stats.checks[key] or {n=0,failed=0}
+    stats.checks[key]=row
+    row.n=row.n+1
+    if passed==false then row.failed=row.failed+1 end
+    stats.checkCount=(stats.checkCount or 0)+1
+end
+
+-- Count each clock once per use, never every animation frame. Keep these
+-- references in memory only. An imported-format local arrival is still ours.
+function Maps:CheckClock(id,clock,kind)
+    if not self.db.mapTrace or not clock then return end
+    self.checkedClocks=self.checkedClocks or {}
+    local seen=self.checkedClocks[id] or {}
+    self.checkedClocks[id]=seen
+    if seen[kind]==clock then return end
+    seen[kind]=clock
+    local source=clock.own and "Own" or clock.spec and "MU" or "PTM"
+    self:CheckMap(source..kind)
+end
+
+local function CheckReport(self,stats,lines)
+    for _,key in ipairs(checks) do
+        local row=stats.checks and stats.checks[key]
+        if row then
+            lines[#lines+1]=("Check %s n=%d failed=%d"):format(key,row.n,row.failed)
+        end
+    end
+    local transit=self.Transit
+    if not (transit and transit.routes and transit.epoch) then return end
+    local now=transit:Now()
+    local ids={}
+    for id in pairs(transit.routes) do ids[#ids+1]=id end
+    table.sort(ids)
+    lines[#lines+1]="Transport sync="..tostring(self.db.transportSync~=false)
+    for _,id in ipairs(ids) do
+        local clock,source
+        if transit:ImportedPhase(id,now) then
+            clock=transit.imported[id]
+            source=clock.own and "Own" or "MapUtils"
+        elseif transit:LocalPhase(id,now) then
+            clock=transit.clocks[id]
+            source=clock.own and "Own" or "PTM"
+        end
+        if clock then
+            local seen=self.checkedClocks and self.checkedClocks[id]
+            lines[#lines+1]=("Clock %d source=%s age=%ds countdown=%s position=%s"):format(
+                id,source,math.max(0,math.floor(now-clock.t)),tostring(seen~=nil and seen.Countdown==clock),
+                tostring(seen~=nil and seen.Position==clock))
+        end
+    end
+end
+
 function Maps:RecordMapMetric(key,start,context)
     if not self.db or not self.db.mapTrace then return end
     local stats=Stats(self)
@@ -143,6 +209,7 @@ function Maps:MapReport(manual)
         if row and row.max>0 then line=line..(" avg=%.3f ms max=%.3f ms"):format(row.total/row.n,row.max) end
         lines[#lines+1]=line
     end
+    CheckReport(self,stats,lines)
     for _,fault in ipairs(stats.errors or {}) do
         lines[#lines+1]=("Lua %s:%d x%d"):format(fault.file,fault.line,fault.count)
     end
@@ -177,8 +244,10 @@ end
 function Maps:ClearMapTrace()
     self.sessionFaults,self.faultPending,self.nextFaultNotice=nil,nil,nil
     self.db.mapStats=nil
+    self.checkedClocks=nil
     self.tripStarts=nil
     if self.traceWindow then
+        self.traceWindow.newTrips=nil
         self.traceWindow:Hide()
         self.traceWindow.report:SetText("")
     end
@@ -223,10 +292,12 @@ function Maps:RemindMapTrace()
     end
     local stats=Stats(self)
     if now<(self.nextFaultNotice or 0) then return end
-    if now<(stats.nextNotice or 0) then return end
+    if not IsResting or not IsResting() or (self.traceWindow and self.traceWindow:IsShown()) then return end
+    if now<(self.db.nextTraceRequest or 0) then return end
     if (stats.rounds or 0)<=(stats.reportedRounds or 0)
-        and (stats.samples or 0)-(stats.reportedSamples or 0)<10000 then return end
-    stats.nextNotice=now+86400
+        and (stats.checkCount or 0)<=(stats.reportedChecks or 0)
+        and (stats.samples or 0)<=(stats.reportedSamples or 0) then return end
+    self.db.nextTraceRequest=now+3600
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd100PatchToolsMaps|r "..self:T("TRACE_READY")..
         " |H"..link.."|h|cff44ff99["..self:T("TRACE_LINK").."]|r|h")
 end
@@ -235,6 +306,8 @@ function Maps:InstallMapTrace()
     if self.traceDriver or not EventRegistry or not EventRegistry.RegisterCallback then return end
     local driver=CreateFrame("Frame")
     self.traceDriver=driver
+    driver:RegisterEvent("PLAYER_UPDATE_RESTING")
+    driver:SetScript("OnEvent",function() self:RemindMapTrace() end)
     EventRegistry:RegisterCallback("SetItemRef",function(_,target)
         if not (issecretvalue and issecretvalue(target)) and target==link then self:OpenMapTrace() end
     end,driver)
@@ -262,7 +335,8 @@ function Maps:OpenMapTrace()
             l:SetPoint("TOP",0,y); l:SetWidth(560); l:SetText(self:T(key)); return l
         end
         label("TRACE_WINDOW",-16,"GameFontNormalLarge")
-        f.help=label("TRACE_HELP",-48,"GameFontHighlightSmall")
+        f.privacy=label("TRACE_PRIVACY",-43,"GameFontHighlightSmall")
+        f.help=label("TRACE_HELP",-102,"GameFontHighlightSmall")
         local function field(y,h,multi)
             local edit=CreateFrame("EditBox",nil,f,"BackdropTemplate")
             edit:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"})
@@ -274,10 +348,10 @@ function Maps:OpenMapTrace()
             edit:SetScript("OnEscapePressed",function() f:Hide() end)
             return edit
         end
-        f.url=field(-90,30,false)
+        f.url=field(-155,30,false)
         f.scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate")
-        f.scroll:SetPoint("TOPLEFT",20,-130); f.scroll:SetSize(542,315)
-        f.report=field(0,315,true)
+        f.scroll:SetPoint("TOPLEFT",20,-195); f.scroll:SetSize(542,215)
+        f.report=field(0,215,true)
         f.report:ClearAllPoints(); f.report:SetWidth(540)
         f.scroll:SetScrollChild(f.report)
         f.report:SetScript("OnTextChanged",function() f.scroll:UpdateScrollChildRect() end)
@@ -286,27 +360,46 @@ function Maps:OpenMapTrace()
             b:SetPoint("BOTTOM",x,18); b:SetSize(170,26); b:SetText(self:T(key)); b:SetScript("OnClick",fn)
             return b
         end
-        f.done=button("TRACE_DONE",-95,function()
+        f.disable=button("TRACE_DISABLE",0,function()
+            self.db.mapTrace=false
+            self:ClearMapTrace()
+            self:UpdateOptions()
+        end)
+        f.disable:ClearAllPoints()
+        f.disable:SetPoint("BOTTOM",0,58)
+        f.disable:SetSize(360,25)
+        f.share=button("TRACE_FULL",-185,function()
+            f.help:SetText(self:T("TRACE_HELP"))
+            f.url:SetText(url..(PatchTools.isForever and "Forever" or "Classic%20Era"))
+            f.share:Hide()
+            f.report:SetFocus(); f.report:HighlightText()
+        end)
+        f.done=button("TRACE_DONE",0,function()
             if self.db.mapTrace then
                 local stats=Stats(self)
                 stats.reportedFaults,stats.reportedSamples=f.faults,f.samples
                 stats.reportedRounds=f.rounds
                 -- Retire only the samples shown, leaving later measurements intact.
                 stats.trips=f.newTrips
-                stats.nextNotice=GetServerTime()+86400
+                stats.reportedChecks=f.checkCount
+                self.db.nextTraceRequest=GetServerTime()+3600
             end
             f:Hide()
         end)
-        button("TRACE_CLOSE",95,function() f:Hide() end)
+        button("TRACE_CLOSE",185,function() f:Hide() end)
         f:SetScript("OnHide",function() f.report:ClearFocus(); f.url:ClearFocus() end)
         if UISpecialFrames then table.insert(UISpecialFrames,"PatchToolsMapsTraceWindow") end
     end
     local stats=self.db.mapTrace and Stats(self) or {}
+    f.disable:SetShown(self.db.mapTrace==true)
+    f.privacy:SetText(self:T(self.db.mapTrace and "TRACE_PRIVACY" or "TRACE_PRIVACY_OFF"))
+    f.checkCount=stats.checkCount or 0
     f.done:SetShown(self.db.mapTrace==true)
     f.rounds,f.newTrips=stats.rounds or 0,{}
     f.faults,f.samples=stats.faults or 0,stats.samples or 0
     local report=self:MapReport(true)
     local private=report:find("PTM1|",1,true)
+    f.share:SetShown(private~=nil and self.db.mapTrace==true)
     f.help:SetText(self:T(private and "TRACE_PRIVATE" or "TRACE_HELP"))
     f.url:SetText(private and "https://reports.taskwolf.de/" or url..(PatchTools.isForever and "Forever" or "Classic%20Era"))
     f.report:SetText(report)

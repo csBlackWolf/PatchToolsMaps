@@ -161,6 +161,9 @@ local function setPlayerPan(maps,scroll,x,y)
         y=math.max(scroll.scrollYExtentsMin,math.min(scroll.scrollYExtentsMax,y))
     end
     maps:CallMapFunction(scroll.SetPanTarget,scroll,x,y)
+    if maps.db.mapTrace and type(scroll.targetScrollX)=="number" and type(scroll.targetScrollY)=="number" then
+        maps:CheckMap("PlayerFollow",math.abs(scroll.targetScrollX-x)<.0001 and math.abs(scroll.targetScrollY-y)<.0001)
+    end
 end
 
 function Maps:InstallPlayerPan(scroll)
@@ -250,6 +253,7 @@ function Maps:QueueRememberedZoom(fit)
         if fit then
             self:ClearExtraZoom()
             self:CallMapFunction(scroll.InstantPanAndZoom,scroll,first.scale,.5,.5,true)
+            if self.db.mapTrace then self:CheckMap("ParentFit",math.abs(scroll:GetCanvasScale()-first.scale)<.0001) end
             return
         end
         local maximum=scroll:GetScaleForMaxZoom()
@@ -260,6 +264,7 @@ function Maps:QueueRememberedZoom(fit)
         local px,py
         if self.db.centerOnZoom or self.db.followPlayer then px,py=self:PlayerZoomPosition(scroll) end
         self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,px or x or .5,py or y or .5,px~=nil)
+        if self.db.mapTrace then self:CheckMap("ZoomRestore",math.abs(scroll:GetCanvasScale()-target)<.0001) end
         self.extraZoomScale=self.db.extendedZoom and target>first.scale and target or nil
     end)
 end
@@ -346,6 +351,7 @@ function Maps:InstallZoom(scroll)
         if target>minimum and (self.db.centerOnZoom or self.db.followPlayer) then px,py=self:PlayerZoomPosition(scroll) end
         self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,px or x,py or y,px~=nil)
         diagnostic.after=scroll:GetCanvasScale()
+        if self.db.mapTrace then self:CheckMap("Zoom",positiveScale(diagnostic.after) and math.abs(diagnostic.after-target)<.0001) end
     end)
     scroll:HookScript("OnMouseWheel",function() self:RememberZoom(scroll) end)
 end

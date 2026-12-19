@@ -27,6 +27,9 @@ The modern frame supports Classic Era and Forever.
 | `/ptmaps reset` | Reset the map’s position, size and zoom. |
 | `/ptmaps status` | Open copyable map information for troubleshooting. |
 | `/ptmaps debug` | Open the shared diagnostic report with addon versions and load states. |
+| `/ptmaps report` | Review, share or disable and clear map diagnostics. |
+
+Local diagnostics are on by default. Sharing is manual. The report excludes names, chat and coordinates. With new data, a chat reminder appears in resting areas at most once an hour.
 
 You can also use `/patchtoolsmaps` instead of `/ptmaps`.
 
@@ -65,6 +68,9 @@ Der moderne Rahmen unterstützt Classic Era und Forever.
 | `/ptmaps reset` | Position, Größe und Zoom der Karte zurücksetzen. |
 | `/ptmaps status` | Kopierbare Karteninformationen zur Fehlersuche öffnen. |
 | `/ptmaps debug` | Den gemeinsamen Diagnosebericht mit Addon-Versionen und Ladestatus öffnen. |
+| `/ptmaps report` | Kartendiagnose ansehen, teilen oder deaktivieren und löschen. |
+
+Die lokale Diagnose ist standardmäßig aktiv. Du teilst den Bericht selbst. Namen, Chattexte und Koordinaten bleiben ausgeschlossen. Bei neuen Daten erinnert dich der Chat in Ruhezonen höchstens einmal pro Stunde.
 
 Statt `/ptmaps` funktioniert auch `/patchtoolsmaps`.
 

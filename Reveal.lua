@@ -108,6 +108,7 @@ function Maps:RefreshReveal()
         self.revealFrame:EnableMouse(false)
         self.textures={}
     end
+    local loaded=true
     local textureIndex=0
     for _,overlay in ipairs(plan) do
         local columns=math.ceil(overlay.textureWidth/layer.tileWidth)
@@ -127,12 +128,13 @@ function Maps:RefreshReveal()
             local fdid=overlay.fileDataIDs[(row-1)*columns+col]
             local fileWidth,fileHeight=self:TextureSize(fdid,width,height)
             texture:SetTexCoord(0,width/fileWidth,0,height/fileHeight)
-            texture:SetTexture(fdid,nil,nil,"TRILINEAR")
+            if texture:SetTexture(fdid,nil,nil,"TRILINEAR")==false then loaded=false end
             texture:SetDesaturated(false)
             texture:SetVertexColor(1,1,1)
             texture:SetAlpha(overlay.alpha)
             texture:Show()
         end end
     end
+    if self.db.mapTrace and textureIndex>0 then self:CheckMap("RevealTiles",loaded) end
     self:UpdateRevealMasks()
 end

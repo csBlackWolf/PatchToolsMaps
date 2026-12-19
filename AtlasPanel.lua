@@ -96,6 +96,7 @@ local function Loot(key,entry)
     if InCombatLockdown() then PatchTools:Print(Maps:T("ATLAS_COMBAT")); return end
     local function loaded()
         local ok,shown=pcall(ShowLoot,key,entry)
+        if Maps.db.mapTrace then Maps:CheckMap("AtlasLoot",ok and not not shown) end
         if not ok or not shown then PatchTools:Print(Maps:T("ATLAS_MISSING")) end
     end
     local ok,state=pcall(al.Loader.LoadModule,al.Loader,module,loaded)

@@ -65,6 +65,9 @@ local function Resize(pin,pixels,scale)
     if pin.ptmSize~=size then
         pin:SetSize(size,size)
         pin.ptmSize=size
+        if Maps.db.mapTrace and pin.GetWidth then
+            Maps:CheckMap("MarkerSize",math.abs(pin:GetWidth()*scale-pixels)<.1)
+        end
     end
 end
 
@@ -93,12 +96,20 @@ function Maps:SetMarkerWaypoint(zone,x,y,title)
         local opts={title=title,source="PatchToolsMaps",crazy=false}
         local ok,uid=pcall(TomTom.AddWaypoint,TomTom,zone,x,y,opts)
         -- AddWaypoint returns an existing waypoint without activating its arrow.
-        if ok and uid and pcall(TomTom.SetCrazyArrow,TomTom,uid,opts.arrivaldistance or 10,title) then return true end
+        local success,result
+        if ok and uid then success,result=pcall(TomTom.SetCrazyArrow,TomTom,uid,opts.arrivaldistance or 10,title) end
+        local accepted=success and result~=false
+        if self.db.mapTrace then self:CheckMap("TomTom",not not accepted) end
+        if accepted then return true end
     end
-    if not (C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates) then return false end
-    if C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(zone) then return false end
+    if not (C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates)
+        or (C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(zone)) then
+        if self.db.mapTrace then self:CheckMap("WaypointUnavailable") end
+        return false
+    end
     local point=UiMapPoint.CreateFromCoordinates(zone,x,y)
     local ok,result=pcall(C_Map.SetUserWaypoint,point)
+    if self.db.mapTrace then self:CheckMap("BlizzardPin",ok and result~=false) end
     if not ok or result==false then return false end
     if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
         pcall(C_SuperTrack.SetSuperTrackedUserWaypoint,true)

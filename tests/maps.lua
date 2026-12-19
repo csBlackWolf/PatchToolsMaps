@@ -2118,7 +2118,7 @@ do
     assert(#quick==8 and quick[8].text==Maps:T("TRACE_EXPORT"))
     quick[8].func()
     assert(Maps.traceWindow.url:GetText():find("template=bug_report.yml",1,true))
-    assert(Maps.traceWindow:IsShown() and not Maps.traceWindow.done:IsShown() and not Maps.db.mapStats)
+    assert(Maps.traceWindow:IsShown() and Maps.traceWindow.done:IsShown() and Maps.db.mapStats)
     Maps.traceWindow:Hide()
     UnitPosition=function() return 0,0,0,3065 end
     assert(not Maps:GetPlayerPlaceID())
@@ -2585,7 +2585,10 @@ do
 end
 
 do
-    assert(not Maps.db.mapTrace and Maps:MapReport()=="")
+    assert(Maps.db.mapTrace==true)
+    Maps.db.mapTrace=false
+    Maps:ClearMapTrace()
+    assert(Maps:MapReport()=="")
     Maps.db.mapTrace=true
     local old=debugprofilestop
     debugprofilestop=function() return 7 end
@@ -2630,6 +2633,10 @@ do
     local f=Maps.traceWindow
     assert(f:IsShown() and f.url:GetText()=="https://reports.taskwolf.de/")
     assert(f.help:GetText()==Maps:T("TRACE_PRIVATE"))
+    assert(f.disable:IsShown() and f.privacy:GetText()==Maps:T("TRACE_PRIVACY"))
+    assert(f.share:IsShown())
+    f.share.scripts.OnClick()
+    assert(f.url:GetText():find("https://github.com/",1,true) and not f.share:IsShown())
     assert(chat[1]:find(Maps:T("TRACE_FAULT"),1,true))
     local text=f.report:GetText()
     assert(text:find("Lua Places:164 x1",1,true) and not text:find("PrivateName"))
@@ -2637,8 +2644,17 @@ do
     Maps:RecordArrival(241,1,1855,374)
     f.done.scripts.OnClick()
     assert(not f:IsShown() and Maps:MapReport():find("n=1 sum=353.00",1,true))
-    stamp=stamp+86401; Maps:RemindMapTrace(); assert(#chat==2)
-    Maps:ClearMapTrace()
+    local oldResting=IsResting
+    IsResting=function() return false end
+    stamp=stamp+3600; Maps:RemindMapTrace(); assert(#chat==1)
+    IsResting=function() return true end
+    Event("PLAYER_UPDATE_RESTING"); assert(#chat==2)
+    stamp=stamp+3599; Maps:RemindMapTrace(); assert(#chat==2)
+    stamp=stamp+1; Maps:RemindMapTrace(); assert(#chat==3)
+    IsResting=oldResting
+    Maps:OpenMapTrace()
+    f.disable.scripts.OnClick()
+    assert(not Maps.db.mapTrace and not f:IsShown() and f.report:GetText()=="")
     assert(not Maps.tripStarts and not Maps.db.mapStats)
     local box=Maps.optionsUI.checks.mapTrace
     box:SetChecked(false); box.scripts.OnClick(box)

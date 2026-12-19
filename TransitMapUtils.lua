@@ -44,26 +44,43 @@ function T:StopMapUtils()
 end
 
 -- Never retain the sender, persist a sample or relay it to PTM.
+local function muEvent(key)
+    if Maps.db.mapTrace then Maps:CheckMap(key) end
+end
+
 function T:ReceiveMapUtils(msg,sender)
-    if sender==self.me or sender==self.fullName or Maps.db.transportSync==false or type(msg)~="string" or #msg>255 or type(sender)~="string"
-        or msg:sub(1,3)~=(PatchTools.isForever and "T!f" or "T!e") then return end
+    if sender==self.me or sender==self.fullName or Maps.db.transportSync==false or type(msg)~="string"
+        or type(sender)~="string" or msg:sub(1,2)~="T!" then return end
+    muEvent("MUReceived")
+    if #msg>255 or #msg<4 then return muEvent("MUMalformed") end
+    if msg:sub(1,3)~=(PatchTools.isForever and "T!f" or "T!e") then return muEvent("MUFlavor") end
     local realm=sender:match("^[^-]+%-(.+)$")
-    if realm and realm~=self.scope:match(":(.+)$") then return end
+    if realm and realm~=self.scope:match(":(.+)$") then return muEvent("MURealm") end
     local now=self:Now()
     local extra=PatchTools.isForever and forever or era
+    local entries=0
     for part in msg:sub(4):gmatch("[^;]+") do
+        entries=entries+1
         local key,p,t=part:match("^(%d+),(%d+),(%d+)$")
         local spec=common[tonumber(key)] or extra[tonumber(key)]
-        if spec and self.routes[spec[1]] then
+        if not key then muEvent("MUMalformed")
+        elseif not spec or not self.routes[spec[1]] then muEvent("MURoute")
+        else
             local id=spec[1]
             p,t=tonumber(p)/1000,tonumber(t)
             local old=self.imported and self.imported[id]
-            if p<spec[2] and now-t<=1800 and t<=now+2 and (not old or old.t<t) then
+            if p>=spec[2] then muEvent("MUOffset")
+            elseif now-t>1800 then muEvent("MUExpired")
+            elseif t>now+2 then muEvent("MUFuture")
+            elseif old and old.t>=t then muEvent("MUOld")
+            else
                 self.imported=self.imported or {}
                 self.imported[id]={spec=spec,t=t,p=p}
+                muEvent("MUAccepted")
             end
         end
     end
+    if entries==0 then muEvent("MUMalformed") end
 end
 
 -- Keep source times for countdowns. Interpolate each leg separately so
@@ -138,7 +155,7 @@ function T:ShareArrival(id,index,stamp)
         if spec[1]~=id then return end
         local offset=(stamp-spec[3][index])%spec[2]
         self.imported=self.imported or {}
-        self.imported[id]={spec=spec,t=stamp,p=offset}
+        self.imported[id]={spec=spec,t=stamp,p=offset,own=true}
         if mapUtilsLoaded() or not GetChannelName then return end
         local channel=GetChannelName("MapUtils")
         if type(channel)~="number" or channel<=0 then return end

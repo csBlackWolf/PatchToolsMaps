@@ -9,8 +9,14 @@ of bundle.txt as a module Worker. Before a new addon release, update the
 accepted versions in worker.mjs and test both clients. Keep previous versions
 as appropriate. Never put credentials or the raw report in a URL.
 
-The form clears its input before loading Turnstile. Only a fixed PTM1 code
-and the challenge token are submitted. Codes can be forged. Treat reports
+The form clears its input before loading Turnstile. PTM1 sends only a fault code.
+PTM2 requires an explicit selection and sends the preview with a challenge
+token. The Worker validates every line again and stores typed diagnostics
+in D1 without free text. Update the shared parser when changing MapTrace,
+transport route IDs or the version. Run schema.sql once for new databases.
+The Worker creates the diagnostics table on the first verified submission.
+The table holds up to 500 reports per UTC day and uses the same expiry as
+the daily counters. Repeated snapshots may include overlapping samples. Codes can be forged. Treat reports
 as unconfirmed. No GitHub writes or email forwarding are configured.
 
 Use SELECT * FROM meldungen LIMIT 50 in the D1 console. The private view
@@ -25,7 +31,8 @@ Run `./tools/report/Get-Reports.ps1 -Setup` from the PatchToolsMaps checkout
 in a private local PowerShell terminal. Enter the Cloudflare account ID, UUID
 of the patchtools-reports D1 database and a dedicated D1 Read token scoped to
 the correct account. The token can read other databases in that account if its
-permissions cover them. The script uses only the fixed meldungen query.
+permissions cover them. The script uses only fixed read queries.
+The optional local file %LOCALAPPDATA%/PatchTools/reports-target.json supplies account and database IDs (keys account and database) to skip those two prompts. Never store a token in that file.
 After a successful query the credential is stored with Windows user encryption
 at %LOCALAPPDATA%/PatchTools/reports-d1.xml. Other processes running as this
 Windows user can use it. Revoke the token in Cloudflare to remove API access.
@@ -34,3 +41,9 @@ Use `./tools/report/Get-Reports.ps1 -Status` for local configuration status.
 Use `./tools/report/Get-Reports.ps1 -Days 7 -Limit 50` for the latest groups.
 Run `./tools/report/test-reader.ps1` for an offline test with synthetic data.
 Never paste tokens into chat, command arguments, or the repository.
+
+Use ./tools/report/Get-Reports.ps1 -Diagnostics -Days 7 -Limit 50 for individual
+snapshots. Inspect .diagnose.checks.MUReceived, .MUAccepted, .MUCountdown,
+.MUPosition, and .diagnose.clocks for timer use. See .diagnose.security and
+.diagnose.metrics for taint indicators and .diagnose.routes for travel times
+in seconds. The data cannot establish causality or unique player counts.

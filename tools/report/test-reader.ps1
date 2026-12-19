@@ -12,19 +12,26 @@ function Invoke-RestMethod($Uri,$Method,$Headers,$ContentType,$Body,$MaximumRedi
     $query=$Body | ConvertFrom-Json
     if ($Method -ne 'Post' -or $MaximumRedirection -ne 0 -or $Headers.Authorization -ne 'Bearer synthetic-only' -or
         $Uri -notlike 'https://api.cloudflare.com/client/v4/accounts/*/d1/database/*/query' -or
-        $query.sql -notlike 'SELECT * FROM meldungen WHERE *' -or $query.params[0] -ne '-6 days' -or $query.params[1] -ne 12) { throw 'Bad request' }
+        ($query.sql -notlike 'SELECT * FROM meldungen WHERE *' -and $query.sql -notlike 'SELECT * FROM diagnostics WHERE *') -or $query.params[0] -ne '-6 days' -or $query.params[1] -ne 12) { throw 'Bad request' }
     return @{success=$true;result=@(@{success=$true;results=$rows})}
 }
 try {
     $rows=@()
     & $reader -Setup -Days 7 -Limit 12
+    $target=Join-Path $env:LOCALAPPDATA 'PatchTools/reports-target.json'
+    @{account=('a'*32);database='00000000-0000-0000-0000-000000000001'} | ConvertTo-Json | Set-Content -LiteralPath $target
+    & $reader -Setup -Days 7 -Limit 12
     $rows=@(@{datum='2026-01-02';spiel='Era';anzahl=3;unexpected='private'})
     $data=& $reader -Days 7 -Limit 12
     if ($data.anzahl -ne 3 -or $data.unexpected) { throw 'Unexpected report' }
+    $rows=@(@{id=9;details='{"checks":{"MUAccepted":{"n":3}}}'})
+    $data=& $reader -Diagnostics -Days 7 -Limit 12
+    if ($data.diagnose.checks.MUAccepted.n -ne 3 -or $data.details) { throw 'Diagnostic decode failed' }
     'PASS: offline setup, encrypted credential reuse, empty response and report fields'
 } finally {
     $folder=Join-Path $env:LOCALAPPDATA 'PatchTools'
     $file=Join-Path $folder 'reports-d1.xml'
+    if ($target -and (Test-Path -LiteralPath $target)) { Remove-Item -LiteralPath $target }
     if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
     if (Test-Path -LiteralPath $folder) { [IO.Directory]::Delete($folder) }
     if (Test-Path -LiteralPath $env:LOCALAPPDATA) { [IO.Directory]::Delete($env:LOCALAPPDATA) }

@@ -398,7 +398,7 @@ function Maps:OpenMapTrace()
     f.rounds,f.newTrips=stats.rounds or 0,{}
     f.faults,f.samples=stats.faults or 0,stats.samples or 0
     local report=self:MapReport(true)
-    local private=report:find("PTM1|",1,true)
+    local private=self.db.mapTrace or report:find("PTM1|",1,true)
     f.share:SetShown(private~=nil and self.db.mapTrace==true)
     f.help:SetText(self:T(private and "TRACE_PRIVATE" or "TRACE_HELP"))
     f.url:SetText(private and "https://reports.taskwolf.de/" or url..(PatchTools.isForever and "Forever" or "Classic%20Era"))

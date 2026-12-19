@@ -1,4 +1,4 @@
-// Public input is one versioned code. No free text, URLs or labels from clients.
+// Shared with the form. Accept only the fixed fields produced by MapTrace.lua.
 const files = new Set("Actions AtlasPanel CombatPins Core DeferredPinInput EntranceIcons Forever Frame Locales MapTrace Nova Opacity Options OverlayData Places Reveal Terrain TerrainGeometry TramRecorder TramTimer Transit TransitComm TransitMapUtils TransitPins Window ZoneFollow Zoom".split(" "));
 const faults = new Set(["AuraMawBuffs","AuraEditMode","AuraSecret","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN"]);
 export function parse(code) {
@@ -11,9 +11,60 @@ export function parse(code) {
   return [client,version,Number(build),fault];
 }
 
+const checks=new Set(("Zoom ZoomRestore ParentFit ZoneFollow PlayerFollow RevealTiles TerrainTiles PortalPosition MarkerSize Atlas AtlasLoot TramView TomTom BlizzardPin WaypointUnavailable PTMClock OwnClock MUReceived MUAccepted MUMalformed MURealm MUFlavor MURoute MUExpired MUFuture MUOffset MUOld MUCountdown MUPosition OwnCountdown PTMCountdown OwnPosition PTMPosition").split(" "));
+const routes=new Set("1 2 241 285 292 293 295 301 302 303 11167 11391 11398 11457 11616".split(" "));
+export function diagnostics(text) {
+  if(text.length>16000 || /[^\x20-\x7e\n]/.test(text)) return;
+  const [header,buildLine,settings,...rows]=text.split("\n");
+  const h=/^PatchToolsMaps ([\w.-]+) \/ (Era|Forever)$/.exec(header);
+  const b=/^Build (\d+) \/ BugGrabber (yes|no)$/.exec(buildLine);
+  const r=/^Recording=(true|false) customFrame=(true|false)$/.exec(settings);
+  if(!h || !b || !r || rows.length>160) return;
+  const prefix=["PTM1",h[2][0],h[1],b[1],""].join("|");
+  const issue=parse(prefix+"AuraSecret");
+  if(!issue) return;
+  issue[3]=null;
+  const data={bugGrabber:b[2]==="yes",recording:r[1]==="true",customFrame:r[2]==="true",
+    security:{},session:[],detected:[],metrics:{},checks:{},clocks:{},lua:{},routes:{}};
+  for(const line of rows) {
+    let m;
+    if(line.startsWith(prefix) && parse(line) && !issue[3]) issue[3]=parse(line)[3];
+    else if((m=/^(EditMode\.editModeSystemAnchorDirty|Tracker\.Update|Blizzard\.ShouldShowMawBuffs)=(secure|PatchToolsMaps|other)$/.exec(line))) {
+      if(m[1] in data.security) return;
+      data.security[m[1]]=m[2];
+    } else if((m=/^(BugGrabber session|Detected): (.+)$/.exec(line)) && parse(prefix+m[2])) {
+      const list=m[1]==="Detected"?data.detected:data.session;
+      if(list.includes(m[2])) return;
+      list.push(m[2]);
+    } else if(!data.recording) return;
+    else if((m=/^(AuraEditMode|AuraMawBuffs|AuraSecret|AuraCombat|AuraOutsideCombat|AuraMapOpen|AuraMapClosed|Refresh|Terrain|Transport|ADDON_ACTION_BLOCKED|ADDON_ACTION_FORBIDDEN|LuaErrors) n=(\d{1,12})(?: avg=(\d{1,10}\.\d{3}) ms max=(\d{1,10}\.\d{3}) ms)?$/.exec(line))) {
+      if(m[1] in data.metrics || +m[3]>+m[4]) return;
+      data.metrics[m[1]]={n:+m[2],avgMs:m[3] && +m[3],maxMs:m[4] && +m[4]};
+    } else if((m=/^Check ([A-Za-z]+) n=(\d{1,12}) failed=(\d{1,12})$/.exec(line)) && checks.has(m[1])) {
+      if(m[1] in data.checks || +m[3]>+m[2]) return;
+      data.checks[m[1]]={n:+m[2],failed:+m[3]};
+    } else if((m=/^Transport sync=(true|false)$/.exec(line)) && !("sync" in data)) data.sync=m[1]==="true";
+    else if((m=/^Clock (\d+) source=(Own|PTM|MapUtils) age=(\d{1,10})s countdown=(true|false) position=(true|false)$/.exec(line)) && routes.has(m[1])) {
+      if(m[1] in data.clocks) return;
+      data.clocks[m[1]]={source:m[2],ageSeconds:+m[3],countdown:m[4]==="true",position:m[5]==="true"};
+    } else if((m=/^Lua ([A-Za-z]+:\d+) x(\d{1,12})$/.exec(line)) && parse(prefix+m[1])) {
+      if(m[1] in data.lua) return;
+      data.lua[m[1]]=+m[2];
+    } else if((m=/^Route (\d+) \(s\) n=([1-9]\d{0,9}) sum=(\d{1,12}\.\d{2}) avg=(\d{1,8}\.\d{2}) min=(\d{1,8}\.\d{2}) max=(\d{1,8}\.\d{2})$/.exec(line)) && routes.has(m[1])) {
+      if(m[1] in data.routes || +m[5]>+m[4] || +m[4]>+m[6] || Math.abs(m[3]/m[2]-m[4])>.011) return;
+      data.routes[m[1]]={n:+m[2],sum:+m[3],avg:+m[4],min:+m[5],max:+m[6]};
+    } else return;
+  }
+  if(!issue[3] && !Object.keys(data.metrics).length && !Object.keys(data.checks).length) return;
+  return {issue,data};
+}
+
 const host="reports.taskwolf.de";
 export const schema="CREATE TABLE IF NOT EXISTS reports(day INTEGER,client TEXT,version TEXT,build INTEGER,fault TEXT,hits INTEGER,PRIMARY KEY(day,client,version,build,fault))";
 export const insert="INSERT INTO reports SELECT ?,?,?,?,?,1 WHERE (SELECT COUNT(*) FROM reports WHERE day=?)<500 ON CONFLICT(day,client,version,build,fault) DO UPDATE SET hits=min(9999,hits+1)";
+const detailsSchema="CREATE TABLE IF NOT EXISTS diagnostics(id INTEGER PRIMARY KEY AUTOINCREMENT,day INTEGER NOT NULL,client TEXT,version TEXT,build INTEGER,fault TEXT,details TEXT NOT NULL)";
+const dayIndex="CREATE INDEX IF NOT EXISTS diagnostics_day ON diagnostics(day)";
+const space="(SELECT COUNT(*) FROM diagnostics WHERE day=?)<500";
 export default {
   async fetch(req,env) {
     const url=new URL(req.url);
@@ -30,17 +81,19 @@ export default {
     if (!/^text\/plain\b/i.test(req.headers.get("Content-Type")||"") || !req.body) return reply(400);
     try {
       const reader=req.body.getReader();
-      let raw="";
+      let raw="",bytes=0;
       const decoder=new TextDecoder();
       while(true) {
         const {done,value}=await reader.read();
         if (done) break;
-        if (value.length+raw.length>2200) { await reader.cancel(); return reply(413); }
+        if ((bytes+=value.length)>18100) { await reader.cancel(); return reply(413); }
         raw+=decoder.decode(value);
       }
-      const [code,token,...extra]=raw.split("\n");
-      const issue=parse(code);
-      if (!issue || extra.length || !token || token.length>2048) return reply(400);
+      const at=raw.lastIndexOf("\n");
+      const code=raw.slice(0,at),token=raw.slice(at+1);
+      const full=code.startsWith("PTM2\n") && diagnostics(code.slice(5));
+      const issue=full?full.issue:parse(code);
+      if (at<1 || !issue || !token || token.length>2048) return reply(400);
       const check=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{
         method:"POST",body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:token})
       });
@@ -49,10 +102,19 @@ export default {
       const day=Math.floor(Date.now()/86400000);
       const db=env.DB;
       await db.prepare(schema).run();
-      const [,slot]=await db.batch([
+      await db.prepare(detailsSchema).run();
+      await db.prepare(dayIndex).run();
+      const writes=[
         db.prepare("DELETE FROM reports WHERE day<=?").bind(day-30),
-        db.prepare(insert).bind(day,...issue,day)
-      ]);
+        db.prepare("DELETE FROM diagnostics WHERE day<=?").bind(day-30)
+      ];
+      if(full) {
+        // Both inserts see the same daily budget in the D1 batch transaction.
+        if(issue[3]) writes.push(db.prepare(insert.replace(" ON CONFLICT"," AND "+space+" ON CONFLICT")).bind(day,...issue,day,day));
+        writes.push(db.prepare("INSERT INTO diagnostics(day,client,version,build,fault,details) SELECT ?,?,?,?,?,? WHERE "+space)
+          .bind(day,...issue,JSON.stringify(full.data),day));
+      } else writes.push(db.prepare(insert).bind(day,...issue,day));
+      const slot=(await db.batch(writes)).at(-1);
       return reply(slot.meta.changes===1?201:429);
     } catch { return reply(503); }
   }

@@ -2117,7 +2117,7 @@ do
     local quick=OpenDropdown(Maps.placesDropdown)
     assert(#quick==8 and quick[8].text==Maps:T("TRACE_EXPORT"))
     quick[8].func()
-    assert(Maps.traceWindow.url:GetText():find("template=bug_report.yml",1,true))
+    assert(Maps.traceWindow.url:GetText()=="https://reports.taskwolf.de/")
     assert(Maps.traceWindow:IsShown() and Maps.traceWindow.done:IsShown() and Maps.db.mapStats)
     Maps.traceWindow:Hide()
     UnitPosition=function() return 0,0,0,3065 end

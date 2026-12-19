@@ -1,8 +1,9 @@
-# Windows only. One fixed query, no public endpoint or arbitrary SQL.
+# Windows only. Fixed queries, no public endpoint or arbitrary SQL.
 [CmdletBinding()]
 param(
     [switch]$Setup,
     [switch]$Status,
+    [switch]$Diagnostics,
     [ValidateRange(1,30)][int]$Days=30,
     [ValidateRange(1,500)][int]$Limit=50
 )
@@ -15,8 +16,15 @@ if ($Status) {
     return
 }
 if ($Setup) {
-    $account=(Read-Host 'Cloudflare account ID').Trim()
-    $database=(Read-Host 'D1 UUID for patchtools-reports').Trim()
+    $target=Join-Path $directory 'reports-target.json'
+    if (Test-Path -LiteralPath $target) {
+        $ids=Get-Content -LiteralPath $target -Raw | ConvertFrom-Json
+        $account=$ids.account
+        $database=$ids.database
+    } else {
+        $account=(Read-Host 'Cloudflare account ID').Trim()
+        $database=(Read-Host 'D1 UUID for patchtools-reports').Trim()
+    }
     $token=Read-Host 'Cloudflare API token with D1 Read only' -AsSecureString
     if (!$token.Length) { throw 'Empty token' }
     $credential=[pscredential]::new("$account/$database",$token)
@@ -29,15 +37,19 @@ if ($account -notmatch '^[a-f0-9]{32}$' -or $database -notmatch '^[a-f0-9]{8}(-[
     throw 'Invalid account ID or D1 UUID'
 }
 $uri="https://api.cloudflare.com/client/v4/accounts/$account/d1/database/$database/query"
+$sql="SELECT datum,spiel,version,build,fehler,anzahl FROM meldungen WHERE datum >= date('now', ?) ORDER BY datum DESC, anzahl DESC, spiel, version, build, fehler LIMIT ?"
+if ($Diagnostics) {
+    $sql="SELECT id,date(day*86400,'unixepoch') AS datum,CASE client WHEN 'F' THEN 'Forever' ELSE 'Classic Era' END AS spiel,version,build,fault AS fehler,details FROM diagnostics WHERE build<>999999 AND day>=CAST(strftime('%s',date('now',?)) AS INTEGER)/86400 ORDER BY id DESC LIMIT ?"
+}
 $body=@{
-    sql="SELECT datum,spiel,version,build,fehler,anzahl FROM meldungen WHERE datum >= date('now', ?) ORDER BY datum DESC, anzahl DESC, spiel, version, build, fehler LIMIT ?"
+    sql=$sql
     params=@(("-{0} days" -f ($Days-1)), $Limit)
 } | ConvertTo-Json -Compress
 try {
     $headers=@{Authorization='Bearer '+$credential.GetNetworkCredential().Password}
     $response=Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -ContentType 'application/json' -Body $body -MaximumRedirection 0 -TimeoutSec 20
 } catch {
-    throw 'D1 request failed. Check connectivity, IDs, the meldungen view and token permissions.'
+    throw 'D1 request failed. Check connectivity, IDs, the report schema and token permissions.'
 } finally {
     $headers=$null
 }
@@ -50,4 +62,8 @@ if ($Setup) {
     Write-Host 'D1 access verified and saved for this Windows user.'
 }
 if (!$response.result[0].results.Count) { Write-Host 'No reports for this period.' }
-$response.result[0].results | Select-Object datum,spiel,version,build,fehler,anzahl
+if ($Diagnostics) {
+    $response.result[0].results | Select-Object id,datum,spiel,version,build,fehler,@{Name='diagnose';Expression={ $_.details | ConvertFrom-Json }}
+} else {
+    $response.result[0].results | Select-Object datum,spiel,version,build,fehler,anzahl
+}

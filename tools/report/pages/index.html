@@ -2,7 +2,7 @@
 <html lang="de">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PatchToolsMaps · Fehler melden</title>
+<title>PatchToolsMaps · Kartendiagnose teilen</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#193137,#0d1518 72%);color:#f5f2e7;font:16px/1.5 system-ui;min-height:100vh}
 main{width:min(92%,610px);margin:auto;padding:6vh 0}header{color:#f6cb83;letter-spacing:2px;font-weight:bold;font-size:13px}h1{font-size:clamp(28px,6vw,40px);margin:8px 0}
@@ -14,29 +14,42 @@ button:disabled{opacity:.55;cursor:default}#status{color:#9ce2c9;overflow-wrap:a
 </style>
 <main>
 <header>◆ PATCHTOOLS MAPS</header>
-<h1>Fehler melden</h1>
+<h1>Kartendiagnose teilen</h1>
 <p>Öffne in WoW mit <code>/ptmaps report</code> die Kartendiagnose und kopiere den markierten Text. Du brauchst kein GitHub-Konto.</p>
 <section>
 <label for="input"><b>Bericht oder PTM1-Code</b></label>
 <textarea id="input" rows="4" maxlength="16000" autocomplete="off" spellcheck="false" placeholder="Hier mit Strg + V einfügen"></textarea>
 <div role="status" id="status">Die Vorschau erscheint nach dem Einfügen.</div>
+<label id="choice" hidden><input type="checkbox" id="full"> Vollständige Diagnose teilen</label>
+<pre id="preview" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;color:#f6cb83"></pre>
 <div id="captcha"></div>
 <button id="send" disabled>Privat melden</button>
 </section>
-<small>Der Browser liest nur die Fehlerkennung aus. Beim Melden gehen Spielvariante, Addon-Version, Build und Fehlerstelle an das PatchTools-Team. Gleiche Fehler werden pro Tag gezählt. Der Berichtstext bleibt im Browser. Cloudflare verarbeitet Verbindungsdaten und prüft beim Senden mit Turnstile auf Bots.</small><br>
+<small>Du sendest die angezeigten Daten privat an das PatchTools-Team. Die Diagnose umfasst je nach Bericht Funktionsprüfungen, Leistung, Fahrzeiten, Timerquellen und Fehlerstellen. Keine Namen, Chattexte oder Spielerkoordinaten. Fehler werden pro Tag gezählt. Berichte und Zähler ab 30 Tagen werden beim nächsten gültigen Eingang gelöscht. Cloudflare verarbeitet Verbindungsdaten und prüft beim Senden mit Turnstile auf Bots.</small><br>
 <a href="https://github.com/csBlackWolf/PatchTools/issues/new?template=bug_report.yml&amp;addon=PatchToolsMaps">Alternativ öffentlich auf GitHub melden ↗</a>
 </main>
 <script>
 const el=id=>document.getElementById(id);
 const input=el("input"),statusBox=el("status"),send=el("send");
+/*PROTOCOL*/
+const full=el("full"),choice=el("choice"),preview=el("preview");
 let code="";
-input.oninput=()=>{
- code=input.value.split(/\r?\n/).map(s=>s.trim()).find(s=>/^PTM1\|[FE]\|[\w.-]{1,28}\|\d{5,6}\|[\w:]{1,40}$/.test(s))||"";
+function update(){
+ const text=input.value.replace(/\r\n/g,"\n").trim();
+ const fault=text.split("\n").find(line=>parse(line));
+ const report=diagnostics(text);
+ choice.hidden=!report;
+ const detailed=report && full.checked;
+ code=detailed?"PTM2\n"+text:fault||"";
+ preview.textContent=detailed?text:code;
+ preview.hidden=!code;
  send.disabled=!code;
- if(!code){statusBox.textContent="Keine Fehlerkennung gefunden. Kopiere den Bericht nach einem Fehler oder nutze GitHub.";return}
- const [,client,version,build,fault]=code.split("|");
- statusBox.textContent=[client==="F"?"Forever":"Classic Era",version,"Build "+build,fault].join(" · ");
-};
+ send.textContent=detailed?"Diagnose privat senden":fault?"Nur Fehlercode senden":"Diagnose privat senden";
+ statusBox.textContent=code?"Diese Daten werden gesendet":report?"Bericht erkannt. Wähle die vollständige Diagnose für die Vorschau.":"Kein gültiger Bericht. Kopiere den vollständigen Text aus WoW.";
+ if(fault && !report && text!==fault)statusBox.textContent="Nur der Fehlercode wurde erkannt. Gesendet wird ausschließlich";
+}
+input.oninput=()=>{full.checked=false;update()};
+full.onchange=update;
 function fail(){statusBox.textContent="Meldung nicht bestätigt. Bitte lade die Seite neu oder nutze GitHub."}
 async function submit(token){
  try{
@@ -48,7 +61,7 @@ async function submit(token){
 }
 send.onclick=()=>{
  if(!code||send.disabled)return;
- send.disabled=true;input.value="";input.disabled=true;
+ send.disabled=true;input.value="";input.disabled=true;full.disabled=true;preview.textContent="";preview.hidden=true;choice.hidden=true;
  statusBox.textContent="Cloudflare prüft die Anfrage …";
  const script=document.createElement("script");
  script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";

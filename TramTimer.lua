@@ -127,7 +127,7 @@ function Maps:GetTramTimerText(mapID)
     -- station being viewed, or to the current ride's destination.
     local station=mapID==1453 and 1453 or mapID==1455 and 1455 or state.station
     if not station and active.sync then station=Other(active.sync.from) end
-    if not station then return self:T("TRAM_TIMER_WAIT") end
+    if not station then return self:T("TRANSIT_UNKNOWN") end
     local bestArrival,bestDeparture,known
     known=0
     for _,car in pairs(state.cars) do
@@ -157,7 +157,7 @@ function Maps:GetTramTimerText(mapID)
         local remaining=state.arrival.t+(active.stops[station] or DWELL)-now
         if remaining>0 then bestDeparture=not bestDeparture and remaining or math.min(bestDeparture,remaining) end
     end
-    if known==0 then return self:T("TRAM_TIMER_WAIT") end
+    if known==0 then return self:T("TRANSIT_UNKNOWN") end
     local text=bestDeparture and self:T("TRAM_TIMER_DEPART",math.ceil(bestDeparture))
         or self:T("TRAM_TIMER_ARRIVE",math.ceil(bestArrival or 0))
     if known<2 then text=text.." "..self:T("TRAM_TIMER_PARTIAL") end

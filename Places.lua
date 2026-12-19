@@ -556,7 +556,7 @@ function Maps:InstallPlaces()
         entrance:SetScript("OnClick",function() self:OpenPlace("tram") end)
         exit:SetScript("OnClick",function() self:GoToTramCity(stop.mapID) end)
         for _,button in ipairs({entrance,exit}) do
-            local label=button==entrance and (self:T("TRANSIT_STATION").." – "..self:T(stop.name)) or self:T(stop.name)
+            local label=button==entrance and (self:T("TRANSIT_TRAM").." – "..self:T(stop.name)) or self:T(stop.name)
             button:SetScript("OnEnter",function(owner)
                 GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
                 GameTooltip:SetText(label,1,1,1,1,true)

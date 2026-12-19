@@ -2446,6 +2446,19 @@ do
     local sp=Maps.tramEntrances[1].points[1]
     assert(math.abs(sp[4]-(sb.west-521.5)/(sb.west-sb.east)*layer.layerWidth)<.00001)
     assert(Maps.tramEntrances[1].icon.texture:find('Stations'))
+    do
+        local timer,clocks,state=Maps.db.tramTimerTest,Maps.Transit.clocks,Maps.tramTimerState
+        Maps.db.tramTimerTest,Maps.Transit.clocks,Maps.tramTimerState=true,{},{}
+        local waiting=GetLocale()=="deDE" and "Warte auf Daten" or "Waiting for data"
+        assert(Maps:GetTramTimerText(1453)==waiting)
+        local routes,info=Maps.Transit.routes,C_Map.GetMapInfo
+        C_Map.GetMapInfo=function() return {name="Test"} end
+        Maps.Transit.routes=Maps.transportCatalog[product]
+        assert(Maps.Transit:StopText(241,1,0):find(waiting,1,true))
+        assert(Maps.Transit:StopText(285,1,0):find(waiting,1,true))
+        Maps.Transit.routes,C_Map.GetMapInfo=routes,info
+        Maps.db.tramTimerTest,Maps.Transit.clocks,Maps.tramTimerState=timer,clocks,state
+    end
     local uv=Maps.tramEntrances[1].icon.texCoord
     assert(uv[1]==.5 and uv[2]==1 and uv[3]==0 and uv[4]==1)
     Maps.tramEntrances[1].scripts.OnClick(); assert(view:IsShown() and view.placeID=='tram')

@@ -1,6 +1,6 @@
 # Terrain view prototype
 
-The current alpha for Classic Era and Forever is `0.4.0-terrain.40`.
+The current alpha for Classic Era and Forever is `0.4.0-terrain.41`.
 With PatchTools installed, open the world map and hover a transport stop.
 Ride a ship, zeppelin or tram through a route checkpoint, then compare the
 arrival estimate with a second client running the same alpha on the same realm
@@ -11,7 +11,10 @@ Open the map quick menu or use `/ptmaps report` for a manual snapshot without
 enabling collection. It checks up to 100 recent BugGrabber records for this
 session and reports only known file locations or matching aura signatures.
 Optional recording adds combat and map visibility counts at error time.
-The chat reminder requires recording. Nothing is sent automatically.
+Fault prompts work without recording for local BugGrabber errors and native
+blocked/forbidden actions. Each distinct identifier prompts once per session
+(up to 12), grouped with a five-minute cooldown and deferred during combat.
+Performance and travel reminders still require recording. No automatic uploads.
 
 To refresh printed marker centers after Atlas updates, run
 `python tools/atlas_centers.py "<path to Atlas_ClassicWoW>"` with Pillow.

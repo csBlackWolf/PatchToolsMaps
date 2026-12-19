@@ -2492,12 +2492,16 @@ do
     GetServerTime=function() return stamp end
     BugGrabber={GetErrorByID=function() return {message="PrivateName",stack="PatchToolsMaps\\Places.lua:164: PrivateName"} end}
     Maps:InstallMapTrace()
+    Event("ADDON_ACTION_BLOCKED","Other")
+    Maps:TraceLuaError({source="Other",message="PatchToolsMaps/Places.lua:41"})
+    assert(not Maps.faultPending and #chat==0)
+    combat=true
     callbacks["BugGrabber.BugGrabbed"](nil,"id")
     assert(not Maps.db.mapStats)
     Maps.db.mapTrace=true
     callbacks["BugGrabber.BugGrabbed"](nil,"id")
     combat=true; Maps:RemindMapTrace(); assert(#chat==0)
-    combat=false; Maps:RemindMapTrace(); Maps:RemindMapTrace()
+    combat=false; Event("PLAYER_REGEN_ENABLED"); Maps:RemindMapTrace()
     assert(#chat==1 and chat[1]:find("|Haddon:PatchToolsMaps:report",1,true))
     Maps:RecordArrival(241,1,100,374)
     Maps:RecordArrival(241,2,275,374)
@@ -2506,7 +2510,9 @@ do
     Maps:RecordArrival(241,1,1502,374)
     callbacks.SetItemRef(nil,"addon:PatchToolsMaps:report")
     local f=Maps.traceWindow
-    assert(f:IsShown() and f.url:GetText():find("PatchTools/issues/new/choose",1,true))
+    assert(f:IsShown() and f.url:GetText():find("PatchTools/issues/new?template=bug_report.yml&addon=PatchToolsMaps&game=",1,true))
+    assert(f.url:GetText():find(era and "Classic%20Era" or "Forever",1,true))
+    assert(chat[1]:find(Maps:T("TRACE_FAULT"),1,true))
     local text=f.report:GetText()
     assert(text:find("Lua Places:164 x1",1,true) and not text:find("PrivateName"))
     assert(text:find("n=2 sum=702.00 avg=351.00 min=350.00 max=352.00",1,true))
@@ -2529,6 +2535,23 @@ do
     local report=f.report:GetText()
     assert(report:find("AuraMawBuffs") and report:find("AuraEditMode") and not report:find("AuraSecret"))
     assert(report:find("AtlasPanel:42") and not report:find("PrivateName") and not Maps.db.mapStats and not Maps.db.mapTrace)
+    local n=#chat
+    Event("ADDON_ACTION_BLOCKED","PatchToolsMaps")
+    Event("ADDON_ACTION_BLOCKED","PatchToolsMaps")
+    Maps:RemindMapTrace()
+    assert(#chat==n+1 and not Maps.db.mapStats)
+    Maps:TraceLuaError(errors[1])
+    Maps:RemindMapTrace()
+    assert(#chat==n+1)
+    stamp=stamp+301; Maps:RemindMapTrace()
+    assert(#chat==n+2)
+    callbacks.SetItemRef(nil,"addon:PatchToolsMaps:report")
+    assert(f.report:GetText():find("Detected: ADDON_ACTION_BLOCKED",1,true))
+    assert(f.report:GetText():find("Detected: AuraMawBuffs",1,true))
+    local code=f.report:GetText():match("PTM1[^\n]+")
+    assert(code:find("PTM1|"..(era and "E" or "F").."|"..Maps.version.."|",1,true)==1)
+    assert(code:find("|AuraMawBuffs",1,true))
+    assert(not f.report:GetText():find("PrivateName") and not Maps.db.mapStats)
     Maps.db.mapTrace=true
     Maps:TraceLuaError(errors[1]); Maps:TraceLuaError(errors[2]); Maps:TraceLuaError(errors[5])
     assert(Maps.db.mapStats.faults==2 and Maps:MapReport():find("AuraOutsideCombat n=2"))

@@ -124,7 +124,16 @@ function Maps:MapReport(manual)
     local _,build=GetBuildInfo()
     lines[#lines+1]="Build "..(tonumber(build) or 0).." / BugGrabber "..(BugGrabber and "yes" or "no")
     lines[#lines+1]="Recording="..tostring(self.db.mapTrace==true).." customFrame="..tostring(self.db.customFrame==true)
-    if manual then Snapshot(lines) end
+    if manual then
+        local ids=self.sessionFaults or {}
+        if #ids>0 then
+            local code=table.concat({"PTM1",PatchTools.isForever and "F" or "E",self.version,
+                tostring(tonumber(build) or 0),ids[#ids]},"|")
+            lines[#lines+1]=code
+        end
+        for _,id in ipairs(ids) do lines[#lines+1]="Detected: "..id end
+        Snapshot(lines)
+    end
     if not self.db.mapTrace then return table.concat(lines,"\n") end
     for _,key in ipairs({"AuraEditMode","AuraMawBuffs","AuraSecret","AuraCombat","AuraOutsideCombat","AuraMapOpen","AuraMapClosed","Refresh","Terrain","Transport","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","LuaErrors"}) do
         local row=stats[key]
@@ -148,9 +157,23 @@ end
 
 
 local link="addon:PatchToolsMaps:report"
-local url="https://github.com/csBlackWolf/PatchTools/issues/new/choose"
+local url="https://github.com/csBlackWolf/PatchTools/issues/new?template=bug_report.yml&addon=PatchToolsMaps&game="
+
+-- Only bounded, known identifiers live in memory. Never persist notifications.
+function Maps:QueueMapFault(id)
+    if not self.traceDriver then return end
+    local ids=self.sessionFaults or {}
+    for _,seen in ipairs(ids) do if seen==id then return end end
+    if #ids>=12 then return end
+    ids[#ids+1]=id
+    self.sessionFaults=ids
+    if self.faultPending then return end
+    self.faultPending=true
+    C_Timer.After(2,function() self:RemindMapTrace() end)
+end
 
 function Maps:ClearMapTrace()
+    self.sessionFaults,self.faultPending,self.nextFaultNotice=nil,nil,nil
     self.db.mapStats=nil
     self.tripStarts=nil
     if self.traceWindow then
@@ -161,9 +184,11 @@ end
 
 -- Parse only known source files. Never store raw error messages, stacks or locals.
 function Maps:TraceLuaError(entry)
-    if not self.db.mapTrace or type(entry)~="table" then return end
+    if type(entry)~="table" or entry.source then return end
     local fault=AuraFault(entry)
     if fault then
+        self:QueueMapFault(fault)
+        if not self.db.mapTrace then return end
         self:RecordMapMetric(fault)
         self:RecordMapMetric(InCombatLockdown() and "AuraCombat" or "AuraOutsideCombat",nil,true)
         self:RecordMapMetric(self.map and self.map:IsShown() and "AuraMapOpen" or "AuraMapClosed",nil,true)
@@ -171,6 +196,8 @@ function Maps:TraceLuaError(entry)
     end
     local file,line=Location(entry)
     if not file then return end
+    self:QueueMapFault(file..":"..line)
+    if not self.db.mapTrace then return end
     self:RecordMapMetric("LuaErrors")
     local stats=Stats(self)
     stats.errors=stats.errors or {}
@@ -181,12 +208,21 @@ function Maps:TraceLuaError(entry)
 end
 
 function Maps:RemindMapTrace()
-    if not self.db.mapTrace or not DEFAULT_CHAT_FRAME or InCombatLockdown() then return end
-    local stats=Stats(self)
+    if not DEFAULT_CHAT_FRAME or InCombatLockdown() then return end
+    if not self.faultPending and not self.db.mapTrace then return end
     local now=GetServerTime()
+    if self.faultPending then
+        if now<(self.nextFaultNotice or 0) then return end
+        self.faultPending=nil
+        self.nextFaultNotice=now+300
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100PatchToolsMaps|r "..self:T("TRACE_FAULT")..
+            " |H"..link.."|h|cff44ff99["..self:T("TRACE_LINK").."]|r|h")
+        return
+    end
+    local stats=Stats(self)
+    if now<(self.nextFaultNotice or 0) then return end
     if now<(stats.nextNotice or 0) then return end
-    if (stats.faults or 0)<=(stats.reportedFaults or 0)
-        and (stats.rounds or 0)<=(stats.reportedRounds or 0)
+    if (stats.rounds or 0)<=(stats.reportedRounds or 0)
         and (stats.samples or 0)-(stats.reportedSamples or 0)<10000 then return end
     stats.nextNotice=now+86400
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd100PatchToolsMaps|r "..self:T("TRACE_READY")..
@@ -201,7 +237,7 @@ function Maps:InstallMapTrace()
         if not (issecretvalue and issecretvalue(target)) and target==link then self:OpenMapTrace() end
     end,driver)
     EventRegistry:RegisterCallback("BugGrabber.BugGrabbed",function(_,id)
-        if not self.db.mapTrace or not BugGrabber or not BugGrabber.GetErrorByID then return end
+        if not BugGrabber or not BugGrabber.GetErrorByID then return end
         local ok,entry=pcall(BugGrabber.GetErrorByID,BugGrabber,id)
         if ok then self:TraceLuaError(entry) end
     end,driver)
@@ -267,7 +303,9 @@ function Maps:OpenMapTrace()
     f.done:SetShown(self.db.mapTrace==true)
     f.rounds,f.newTrips=stats.rounds or 0,{}
     f.faults,f.samples=stats.faults or 0,stats.samples or 0
-    f.url:SetText(url); f.report:SetText(self:MapReport(true))
+    f.url:SetText(url..(PatchTools.isForever and "Forever" or "Classic%20Era"))
+    f.report:SetText(self:MapReport(true))
+    self.faultPending=nil
     f:SetScale(math.min(1,(UIParent:GetWidth()-20)/610,(UIParent:GetHeight()-20)/515))
     f:Show(); f.scroll:SetVerticalScroll(0); f.report:SetFocus(); f.report:HighlightText()
 end

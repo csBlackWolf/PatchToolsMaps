@@ -160,7 +160,10 @@ function Maps:Initialize()
 end
 events:SetScript("OnEvent",function(_,event,name)
     if event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then
-        if not (issecretvalue and issecretvalue(name)) and name==addon then Maps:RecordMapMetric(event) end
+        if not (issecretvalue and issecretvalue(name)) and name==addon then
+            Maps:QueueMapFault(event)
+            Maps:RecordMapMetric(event)
+        end
         return
     end
     if event=="ADDON_LOADED" and name==addon then Maps:Initialize()
@@ -181,7 +184,9 @@ events:SetScript("OnEvent",function(_,event,name)
             if type(name)=="string" and name:lower():gsub("_","")=="worldmapopacity" then
                 Maps:ApplyMapOpacity(); Maps:UpdateOptions(); Maps:UpdateOpacityPopup()
             end
-        elseif event=="PLAYER_REGEN_ENABLED" then Maps:Refresh(); Maps:FlushZoneFollow(); Maps:FlushTramDestination()
+        elseif event=="PLAYER_REGEN_ENABLED" then
+            if Maps.faultPending then Maps:RemindMapTrace() end
+            Maps:Refresh(); Maps:FlushZoneFollow(); Maps:FlushTramDestination()
         elseif event=="ZONE_CHANGED" or event=="ZONE_CHANGED_INDOORS" or event=="ZONE_CHANGED_NEW_AREA" or event=="PLAYER_ENTERING_WORLD" then
             Maps:PlayerZoneChanged()
         elseif event=="DISPLAY_SIZE_CHANGED" then Maps:Refresh()

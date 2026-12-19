@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PatchToolsMaps · Fehler melden</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101719;color:#eceddf;font:17px/1.55 system-ui}
+main{width:min(92%,620px);margin:7vh auto}small,a{color:#efc679}h1{font-size:2rem;margin:.5rem 0}
+textarea,button{display:block;width:100%;border-radius:8px;font:inherit;padding:.75rem}
+textarea{background:#1b272b;color:white;border:1px solid #879d99;margin:8px 0}
+button{background:#efc679;color:#151c20;font-weight:bold;border:0;cursor:pointer;margin-top:1rem}
+button:disabled{opacity:.55;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#97e3cb}
+</style>
+<main>
+<small>PATCHTOOLS MAPS</small>
+<h1>Fehler melden</h1>
+<p>Öffne in WoW das Karten-Schnellmenü und wähle „Kartendiagnose öffnen“. Kopiere den Bericht hierher.</p>
+<label for="input">Bericht oder PTM1-Code</label>
+<textarea id="input" rows="4" maxlength="16000" spellcheck="false"></textarea>
+<p>Nur die folgende Kennung wird zusammen mit der Bot-Prüfung gesendet. Spielversion, Build, Addon-Version und Fehlerstelle werden auf GitHub öffentlich.</p>
+<pre id="preview">Noch keine Kennung</pre>
+<div id="captcha"></div>
+<button id="send" disabled>Öffentlich melden</button>
+<p id="status" role="status">Lokaler Entwurf · Versand deaktiviert</p>
+<a href="https://github.com/csBlackWolf/PatchTools/issues/new?template=bug_report.yml&amp;addon=PatchToolsMaps">Alternativ mit GitHub-Konto melden</a>
+</main>
+<script type="module">
+const endpoint="", sitekey="";
+const el=id=>document.getElementById(id);
+let code="",token="",busy=false;
+function refresh(){
+  code=el("input").value.split(/\r?\n/).find(line=>/^PTM1\|[FE]\|[\w.-]+\|\d+\|[\w:]+$/.test(line))||"";
+  el("preview").textContent=code||"Keine PTM1-Kennung gefunden";
+  el("send").disabled=busy||!token||!code;
+}
+el("input").oninput=refresh;
+if(endpoint && sitekey){
+  el("status").textContent="Für die Bot-Prüfung wird Cloudflare Turnstile geladen.";
+  const script=document.createElement("script");
+  script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+  script.onload=()=>window.turnstile.render("#captcha",{sitekey,action:"ptm_report",
+    callback:t=>{token=t;refresh()},"expired-callback":()=>{token="";refresh()}});
+  document.head.append(script);
+}
+el("send").onclick=async()=>{
+  if(!token||!code||busy)return;
+  busy=true;refresh();
+  const status=el("status");
+  status.textContent="Meldung wird geprüft …";
+  try{
+    const r=await fetch(endpoint,{method:"POST",body:code+"\n"+token,credentials:"omit"});
+    status.textContent=r.status===201?"Danke, das GitHub-Issue wurde erstellt.":r.status===429?"Schon gemeldet oder Tageslimit erreicht.":"Meldung konnte nicht erstellt werden.";
+    if(r.status===201)return;
+  }catch{status.textContent="Keine Bestätigung erhalten."}
+  busy=false;token="";refresh();window.turnstile.reset();
+};
+</script>
+</html>

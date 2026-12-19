@@ -4,6 +4,7 @@ param(
     [switch]$Setup,
     [switch]$Status,
     [switch]$Diagnostics,
+    [ValidatePattern('^PTM-[0-9]{6,12}$')][string]$ReportId,
     [ValidateRange(1,30)][int]$Days=30,
     [ValidateRange(1,500)][int]$Limit=50
 )
@@ -38,12 +39,17 @@ if ($account -notmatch '^[a-f0-9]{32}$' -or $database -notmatch '^[a-f0-9]{8}(-[
 }
 $uri="https://api.cloudflare.com/client/v4/accounts/$account/d1/database/$database/query"
 $sql="SELECT datum,spiel,version,build,fehler,anzahl FROM meldungen WHERE datum >= date('now', ?) ORDER BY datum DESC, anzahl DESC, spiel, version, build, fehler LIMIT ?"
-if ($Diagnostics) {
+if ($Diagnostics -or $ReportId) {
     $sql="SELECT id,date(day*86400,'unixepoch') AS datum,CASE client WHEN 'F' THEN 'Forever' ELSE 'Classic Era' END AS spiel,version,build,fault AS fehler,details FROM diagnostics WHERE build<>999999 AND day>=CAST(strftime('%s',date('now',?)) AS INTEGER)/86400 ORDER BY id DESC LIMIT ?"
+}
+$values=@(("-{0} days" -f ($Days-1)), $Limit)
+if ($ReportId) {
+    $sql=$sql.Replace(' ORDER BY id DESC',' AND id=? ORDER BY id DESC')
+    $values=@($values[0],[long]$ReportId.Substring(4),1)
 }
 $body=@{
     sql=$sql
-    params=@(("-{0} days" -f ($Days-1)), $Limit)
+    params=$values
 } | ConvertTo-Json -Compress
 try {
     $headers=@{Authorization='Bearer '+$credential.GetNetworkCredential().Password}
@@ -62,8 +68,8 @@ if ($Setup) {
     Write-Host 'D1 access verified and saved for this Windows user.'
 }
 if (!$response.result[0].results.Count) { Write-Host 'No reports for this period.' }
-if ($Diagnostics) {
-    $response.result[0].results | Select-Object id,datum,spiel,version,build,fehler,@{Name='diagnose';Expression={ $_.details | ConvertFrom-Json }}
+if ($Diagnostics -or $ReportId) {
+    $response.result[0].results | Select-Object id,@{Name="reportId";Expression={ "PTM-{0:D6}" -f [long]$_.id }},datum,spiel,version,build,fehler,@{Name='diagnose';Expression={ $_.details | ConvertFrom-Json }}
 } else {
     $response.result[0].results | Select-Object datum,spiel,version,build,fehler,anzahl
 }

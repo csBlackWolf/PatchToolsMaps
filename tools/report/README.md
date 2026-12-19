@@ -9,13 +9,13 @@ of bundle.txt as a module Worker. Before a new addon release, update the
 accepted versions in worker.mjs and test both clients. Keep previous versions
 as appropriate. Never put credentials or the raw report in a URL.
 
-The form clears its input before loading Turnstile. PTM1 sends only a fault code.
+The form clears its input before loading Turnstile. PTM1 sends a fault code. Either format can include an optional alias.
 PTM2 requires an explicit selection and sends the preview with a challenge
 token. The Worker validates every line again and stores typed diagnostics
 in D1 without free text. Update the shared parser when changing MapTrace,
 transport route IDs or the version. Run schema.sql once for new databases.
 The Worker creates the diagnostics table on the first verified submission.
-The table holds up to 500 reports per UTC day and uses the same expiry as
+The table holds up to 500 submissions per UTC day (including code-only submissions) and uses the same expiry as
 the daily counters. Repeated snapshots may include overlapping samples. Codes can be forged. Treat reports
 as unconfirmed. No GitHub writes or email forwarding are configured.
 
@@ -47,3 +47,9 @@ snapshots. Inspect .diagnose.checks.MUReceived, .MUAccepted, .MUCountdown,
 .MUPosition, and .diagnose.clocks for timer use. See .diagnose.security and
 .diagnose.metrics for taint indicators and .diagnose.routes for travel times
 in seconds. The data cannot establish causality or unique player counts.
+
+Each accepted submission returns a PTM- ID based on the AUTOINCREMENT
+diagnostics row. The ID is a reference, never a public access credential.
+Use ./tools/report/Get-Reports.ps1 -ReportId PTM-000001 to look it up.
+An alias, if provided, is an unverified label in diagnose.alias. Never use
+it for authentication or include it in public tickets. Share only the ID.

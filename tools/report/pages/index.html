@@ -7,33 +7,50 @@
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#193137,#0d1518 72%);color:#f5f2e7;font:16px/1.5 system-ui;min-height:100vh}
 main{width:min(92%,610px);margin:auto;padding:6vh 0}header{color:#f6cb83;letter-spacing:2px;font-weight:bold;font-size:13px}h1{font-size:clamp(28px,6vw,40px);margin:8px 0}
 p{color:#c3d3d5}section{border:1px solid #445960;background:#142327;border-radius:16px;padding:22px;margin:20px 0}
-textarea,button{display:block;width:100%;border-radius:8px;font:inherit;padding:12px}
-textarea{background:#091619;color:white;border:1px solid #799e9f;margin:10px 0;resize:vertical;font:15px/1.5 monospace}
+textarea,button,#alias{display:block;width:100%;border-radius:8px;font:inherit;padding:12px}
+textarea,#alias{background:#091619;color:white;border:1px solid #799e9f;margin:10px 0;resize:vertical;font:15px/1.5 monospace}
 button{background:#f6cb83;color:#151c20;font-weight:bold;border:0;cursor:pointer;margin-top:16px}
 button:disabled{opacity:.55;cursor:default}#status{color:#9ce2c9;overflow-wrap:anywhere}small,a{color:#c3d3d5}a{display:inline-block;margin-top:16px}code{color:#f6cb83}
+[hidden]{display:none!important}#receipt{margin-top:12px}#number{display:block;font: bold 26px monospace;user-select:all;letter-spacing:1px}#copy{width:auto;padding:7px 16px;margin:8px 0}#ticket{border-top:1px solid #445960;padding-top:16px}#ticket a{display:inline;margin:0;color:#f6cb83}
 </style>
 <main>
 <header>◆ PATCHTOOLS MAPS</header>
 <h1>Kartendiagnose teilen</h1>
-<p>Öffne in WoW mit <code>/ptmaps report</code> die Kartendiagnose und kopiere den markierten Text. Du brauchst kein GitHub-Konto.</p>
+<p>Öffne in WoW mit <code>/ptmaps report</code> die Kartendiagnose und kopiere den markierten Text. Du kannst auch ohne Fehler und ohne Konto einen Bericht senden.</p>
 <section>
+<div id="entry">
 <label for="input"><b>Bericht oder PTM1-Code</b></label>
 <textarea id="input" rows="4" maxlength="16000" autocomplete="off" spellcheck="false" placeholder="Hier mit Strg + V einfügen"></textarea>
+<label for="alias">Name oder Spitzname (freiwillig)</label>
+<input id="alias" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Für anonyme Meldung leer lassen">
+</div>
 <div role="status" id="status">Die Vorschau erscheint nach dem Einfügen.</div>
 <label id="choice" hidden><input type="checkbox" id="full"> Vollständige Diagnose teilen</label>
 <pre id="preview" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;color:#f6cb83"></pre>
 <div id="captcha"></div>
 <button id="send" disabled>Privat melden</button>
+<div id="receipt" hidden>
+<b>Deine Report-ID</b>
+<code id="number"></code>
+<button id="copy">ID kopieren</button>
+<small>Bewahre die ID für Rückfragen auf. Nur das PatchTools-Team kann den Bericht darüber nachschlagen.</small>
+</div>
 </section>
-<small>Du sendest die angezeigten Daten privat an das PatchTools-Team. Die Diagnose umfasst je nach Bericht Funktionsprüfungen, Leistung, Fahrzeiten, Timerquellen und Fehlerstellen. Keine Namen, Chattexte oder Spielerkoordinaten. Fehler werden pro Tag gezählt. Berichte und Zähler ab 30 Tagen werden beim nächsten gültigen Eingang gelöscht. Cloudflare verarbeitet Verbindungsdaten und prüft beim Senden mit Turnstile auf Bots.</small><br>
-<a href="https://github.com/csBlackWolf/PatchTools/issues/new?template=bug_report.yml&amp;addon=PatchToolsMaps">Alternativ öffentlich auf GitHub melden ↗</a>
+<small>Du sendest die angezeigten Daten privat an das PatchTools-Team. Die Diagnose umfasst je nach Bericht Funktionsprüfungen, Leistung, Fahrzeiten, Timerquellen und Fehlerstellen. Das Addon erfasst keine Namen, Chattexte oder Spielerkoordinaten. Ein freiwillig eingetragener Name wird mit dem Bericht gespeichert. Fehler werden pro Tag gezählt. Berichte und Zähler ab 30 Tagen werden beim nächsten gültigen Eingang gelöscht. Cloudflare verarbeitet Verbindungsdaten und prüft beim Senden mit Turnstile auf Bots.</small><br>
+<p id="ticket">Für die Diagnose genügt der Bericht. Bei einem Fehler oder einem Problem, das dich beim Spielen stört, kannst du zusätzlich <a href="https://github.com/csBlackWolf/PatchTools/issues/new?template=bug_report.yml&amp;addon=PatchToolsMaps">ein öffentliches GitHub-Ticket öffnen ↗</a>. Beschreibe das Problem und gib die Report-ID an. Die Diagnosedaten bleiben im Portal.</p>
 </main>
 <script>
 const el=id=>document.getElementById(id);
 const input=el("input"),statusBox=el("status"),send=el("send");
 /*PROTOCOL*/
 const full=el("full"),choice=el("choice"),preview=el("preview");
+const alias=el("alias");
 let code="";
+el("copy").onclick=async()=>{
+ const number=el("number");
+ try{await navigator.clipboard.writeText(number.textContent);el("copy").textContent="ID kopiert"}
+ catch{window.getSelection().selectAllChildren(number);el("copy").textContent="Markierte ID mit Strg+C kopieren"}
+};
 function update(){
  const text=input.value.replace(/\r\n/g,"\n").trim();
  const fault=text.split("\n").find(line=>parse(line));
@@ -41,7 +58,14 @@ function update(){
  choice.hidden=!report;
  const detailed=report && full.checked;
  code=detailed?"PTM2\n"+text:fault||"";
- preview.textContent=detailed?text:code;
+ const name=alias.value.trim();
+ if(name && !validAlias(name)){
+  code="";send.disabled=true;preview.hidden=true;
+  statusBox.textContent="Bitte beginne mit einem Buchstaben oder einer Zahl. Auch Leerzeichen, Bindestriche und Unterstriche sind erlaubt.";
+  return;
+ }
+ if(code && name)code="Alias "+name+"\n"+code;
+ preview.textContent=code.replace("PTM2\n","");
  preview.hidden=!code;
  send.disabled=!code;
  send.textContent=detailed?"Diagnose privat senden":fault?"Nur Fehlercode senden":"Diagnose privat senden";
@@ -49,18 +73,26 @@ function update(){
  if(fault && !report && text!==fault)statusBox.textContent="Nur der Fehlercode wurde erkannt. Gesendet wird ausschließlich";
 }
 input.oninput=()=>{full.checked=false;update()};
-full.onchange=update;
-function fail(){statusBox.textContent="Meldung nicht bestätigt. Bitte lade die Seite neu oder nutze GitHub."}
+full.onchange=alias.oninput=update;
+function fail(){statusBox.textContent="Meldung nicht bestätigt. Bitte lade die Seite neu und versuche es erneut."}
 async function submit(token){
  try{
  const res=await fetch("/report",{method:"POST",body:code+"\n"+token,credentials:"omit"});
- if(res.status===201){statusBox.textContent="Danke! Deine Meldung ist privat eingegangen.";send.textContent="Gesendet"}
+ if(res.status===201){
+  const {reportId}=await res.json();
+  if(!/^PTM-\d{6,12}$/.test(reportId))return fail();
+  el("number").textContent=reportId;
+  el("receipt").hidden=false;
+  el("captcha").hidden=send.hidden=true;
+  statusBox.textContent="Danke! Dein Bericht ist privat eingegangen.";
+ }
  else if(res.status===429)statusBox.textContent="Das Tageslimit ist erreicht. Bitte versuche es morgen noch einmal.";
  else fail()
  }catch{fail()}
 }
 send.onclick=()=>{
  if(!code||send.disabled)return;
+ el("entry").hidden=true;alias.value="";alias.disabled=true;
  send.disabled=true;input.value="";input.disabled=true;full.disabled=true;preview.textContent="";preview.hidden=true;choice.hidden=true;
  statusBox.textContent="Cloudflare prüft die Anfrage …";
  const script=document.createElement("script");

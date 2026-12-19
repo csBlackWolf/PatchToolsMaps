@@ -12,7 +12,7 @@ function Invoke-RestMethod($Uri,$Method,$Headers,$ContentType,$Body,$MaximumRedi
     $query=$Body | ConvertFrom-Json
     if ($Method -ne 'Post' -or $MaximumRedirection -ne 0 -or $Headers.Authorization -ne 'Bearer synthetic-only' -or
         $Uri -notlike 'https://api.cloudflare.com/client/v4/accounts/*/d1/database/*/query' -or
-        ($query.sql -notlike 'SELECT * FROM meldungen WHERE *' -and $query.sql -notlike 'SELECT * FROM diagnostics WHERE *') -or $query.params[0] -ne '-6 days' -or $query.params[1] -ne 12) { throw 'Bad request' }
+        ($query.sql -notlike 'SELECT * FROM meldungen WHERE *' -and $query.sql -notlike 'SELECT * FROM diagnostics WHERE *') -or $query.params[0] -ne '-6 days' -or ($query.params[1] -ne 12 -and !($query.sql.Contains("AND id=?") -and $query.params[1] -eq 9 -and $query.params[2] -eq 1))) { throw 'Bad request' }
     return @{success=$true;result=@(@{success=$true;results=$rows})}
 }
 try {
@@ -27,6 +27,8 @@ try {
     $rows=@(@{id=9;details='{"checks":{"MUAccepted":{"n":3}}}'})
     $data=& $reader -Diagnostics -Days 7 -Limit 12
     if ($data.diagnose.checks.MUAccepted.n -ne 3 -or $data.details) { throw 'Diagnostic decode failed' }
+    $single=& $reader -ReportId PTM-000009 -Days 7
+    if ($single.reportId -ne 'PTM-000009') { throw 'Report lookup failed' }
     'PASS: offline setup, encrypted credential reuse, empty response and report fields'
 } finally {
     $folder=Join-Path $env:LOCALAPPDATA 'PatchTools'

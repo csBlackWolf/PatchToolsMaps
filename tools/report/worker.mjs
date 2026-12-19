@@ -11,6 +11,9 @@ export function parse(code) {
   return [client,version,Number(build),fault];
 }
 
+function validAlias(value) {
+  return /^[\p{L}\p{N}][\p{L}\p{N}_ -]{0,31}$/u.test(value);
+}
 const checks=new Set(("Zoom ZoomRestore ParentFit ZoneFollow PlayerFollow RevealTiles TerrainTiles PortalPosition MarkerSize Atlas AtlasLoot TramView TomTom BlizzardPin WaypointUnavailable PTMClock OwnClock MUReceived MUAccepted MUMalformed MURealm MUFlavor MURoute MUExpired MUFuture MUOffset MUOld MUCountdown MUPosition OwnCountdown PTMCountdown OwnPosition PTMPosition").split(" "));
 const routes=new Set("1 2 241 285 292 293 295 301 302 303 11167 11391 11398 11457 11616".split(" "));
 export function diagnostics(text) {
@@ -55,7 +58,7 @@ export function diagnostics(text) {
       data.routes[m[1]]={n:+m[2],sum:+m[3],avg:+m[4],min:+m[5],max:+m[6]};
     } else return;
   }
-  if(!issue[3] && !Object.keys(data.metrics).length && !Object.keys(data.checks).length) return;
+  if(data.recording && !issue[3] && !Object.keys(data.metrics).length && !Object.keys(data.checks).length) return;
   return {issue,data};
 }
 
@@ -82,12 +85,20 @@ export default {
     try {
       const reader=req.body.getReader();
       let raw="",bytes=0;
-      const decoder=new TextDecoder();
+      const decoder=new TextDecoder("utf-8",{fatal:true});
       while(true) {
         const {done,value}=await reader.read();
         if (done) break;
-        if ((bytes+=value.length)>18100) { await reader.cancel(); return reply(413); }
-        raw+=decoder.decode(value);
+        if ((bytes+=value.length)>18300) { await reader.cancel(); return reply(413); }
+        raw+=decoder.decode(value,{stream:true});
+      }
+      raw+=decoder.decode();
+      let alias;
+      if(raw.startsWith("Alias ")){
+        const end=raw.indexOf("\n");
+        alias=raw.slice(6,end);
+        if(end<0 || !validAlias(alias)) return reply(400);
+        raw=raw.slice(end+1);
       }
       const at=raw.lastIndexOf("\n");
       const code=raw.slice(0,at),token=raw.slice(at+1);
@@ -108,14 +119,17 @@ export default {
         db.prepare("DELETE FROM reports WHERE day<=?").bind(day-30),
         db.prepare("DELETE FROM diagnostics WHERE day<=?").bind(day-30)
       ];
-      if(full) {
-        // Both inserts see the same daily budget in the D1 batch transaction.
-        if(issue[3]) writes.push(db.prepare(insert.replace(" ON CONFLICT"," AND "+space+" ON CONFLICT")).bind(day,...issue,day,day));
-        writes.push(db.prepare("INSERT INTO diagnostics(day,client,version,build,fault,details) SELECT ?,?,?,?,?,? WHERE "+space)
-          .bind(day,...issue,JSON.stringify(full.data),day));
-      } else writes.push(db.prepare(insert).bind(day,...issue,day));
+      // Store one receipt per submission, even for identical fault codes.
+      const details=full?full.data:{codeOnly:true};
+      if(alias) details.alias=alias;
+      if(issue[3]) writes.push(db.prepare(insert.replace(" ON CONFLICT"," AND "+space+" ON CONFLICT")).bind(day,...issue,day,day));
+      writes.push(db.prepare("INSERT INTO diagnostics(day,client,version,build,fault,details) SELECT ?,?,?,?,?,? WHERE "+space)
+        .bind(day,...issue,JSON.stringify(details),day));
       const slot=(await db.batch(writes)).at(-1);
-      return reply(slot.meta.changes===1?201:429);
+      if(slot.meta.changes!==1) return reply(429);
+      const id=slot.meta.last_row_id;
+      if(!Number.isSafeInteger(id) || id<1) return reply(503);
+      return Response.json({reportId:"PTM-"+String(id).padStart(6,"0")},{status:201,headers:{"Cache-Control":"no-store"}});
     } catch { return reply(503); }
   }
 };

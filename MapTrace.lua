@@ -226,7 +226,7 @@ end
 
 
 local link="addon:PatchToolsMaps:report"
-local url="https://github.com/csBlackWolf/PatchTools/issues/new?template=bug_report.yml&addon=PatchToolsMaps&game="
+local url="https://reports.taskwolf.de/"
 
 -- Only bounded, known identifiers live in memory. Never persist notifications.
 function Maps:QueueMapFault(id)
@@ -336,7 +336,7 @@ function Maps:OpenMapTrace()
         end
         label("TRACE_WINDOW",-16,"GameFontNormalLarge")
         f.privacy=label("TRACE_PRIVACY",-43,"GameFontHighlightSmall")
-        f.help=label("TRACE_HELP",-102,"GameFontHighlightSmall")
+        f.help=label("TRACE_PRIVATE",-102,"GameFontHighlightSmall")
         local function field(y,h,multi)
             local edit=CreateFrame("EditBox",nil,f,"BackdropTemplate")
             edit:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"})
@@ -368,13 +368,7 @@ function Maps:OpenMapTrace()
         f.disable:ClearAllPoints()
         f.disable:SetPoint("BOTTOM",0,58)
         f.disable:SetSize(360,25)
-        f.share=button("TRACE_FULL",-185,function()
-            f.help:SetText(self:T("TRACE_HELP"))
-            f.url:SetText(url..(PatchTools.isForever and "Forever" or "Classic%20Era"))
-            f.share:Hide()
-            f.report:SetFocus(); f.report:HighlightText()
-        end)
-        f.done=button("TRACE_DONE",0,function()
+        f.done=button("TRACE_DONE",-92,function()
             if self.db.mapTrace then
                 local stats=Stats(self)
                 stats.reportedFaults,stats.reportedSamples=f.faults,f.samples
@@ -386,7 +380,7 @@ function Maps:OpenMapTrace()
             end
             f:Hide()
         end)
-        button("TRACE_CLOSE",185,function() f:Hide() end)
+        f.close=button("TRACE_CLOSE",92,function() f:Hide() end)
         f:SetScript("OnHide",function() f.report:ClearFocus(); f.url:ClearFocus() end)
         if UISpecialFrames then table.insert(UISpecialFrames,"PatchToolsMapsTraceWindow") end
     end
@@ -398,10 +392,10 @@ function Maps:OpenMapTrace()
     f.rounds,f.newTrips=stats.rounds or 0,{}
     f.faults,f.samples=stats.faults or 0,stats.samples or 0
     local report=self:MapReport(true)
-    local private=self.db.mapTrace or report:find("PTM1|",1,true)
-    f.share:SetShown(private~=nil and self.db.mapTrace==true)
-    f.help:SetText(self:T(private and "TRACE_PRIVATE" or "TRACE_HELP"))
-    f.url:SetText(private and "https://reports.taskwolf.de/" or url..(PatchTools.isForever and "Forever" or "Classic%20Era"))
+    f.close:ClearAllPoints()
+    f.close:SetPoint("BOTTOM",self.db.mapTrace and 92 or 0,18)
+    f.help:SetText(self:T("TRACE_PRIVATE"))
+    f.url:SetText(url)
     f.report:SetText(report)
     self.faultPending=nil
     f:SetScale(math.min(1,(UIParent:GetWidth()-20)/610,(UIParent:GetHeight()-20)/515))

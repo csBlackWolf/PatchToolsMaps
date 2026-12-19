@@ -8,12 +8,13 @@ local function Stats(self)
     end
     return stats
 end
-function Maps:RecordMapMetric(key,start)
+function Maps:RecordMapMetric(key,start,context)
     if not self.db or not self.db.mapTrace then return end
     local stats=Stats(self)
     local row=stats[key] or {n=0,total=0,max=0}
     stats[key]=row
     row.n=row.n+1
+    if context then return end
     stats.samples=(stats.samples or 0)+1
     if not start then stats.faults=(stats.faults or 0)+1 end
     if start then
@@ -49,13 +50,83 @@ function Maps:RecordArrival(id,index,stamp,period)
     stats.rounds=(stats.rounds or 0)+1
 end
 
-function Maps:MapReport()
-    if not self.db.mapTrace then return "" end
-    local stats=Stats(self)
+local function Plain(value)
+    if (issecretvalue and issecretvalue(value)) or type(value)~="string" then return "" end
+    return value
+end
+
+-- Some Blizzard-only stacks identify the addon exclusively in the message.
+local function AuraFault(entry)
+    local msg=Plain(entry.message)
+    if not msg:find("GetAuraDataByIndex",1,true) or not msg:find("secret",1,true)
+        or not msg:find("tainted by 'PatchToolsMaps'",1,true) then return end
+    local stack=Plain(entry.stack)
+    if stack:find("InvokeOnAnyEditModeSystemAnchorChanged",1,true) then return "AuraEditMode" end
+    if stack:find("ShouldShowMawBuffs",1,true) then return "AuraMawBuffs" end
+    return "AuraSecret"
+end
+
+local allowed={}
+for name in ("Actions AtlasPanel CombatPins Core DeferredPinInput EntranceIcons Forever Frame Locales MapTrace Nova Opacity Options OverlayData Places Reveal Terrain TerrainGeometry TramRecorder TramTimer Transit TransitComm TransitMapUtils TransitPins Window ZoneFollow Zoom"):gmatch("%S+") do
+    allowed[name]=true
+end
+local function Location(entry)
+    local function source(text)
+        if (issecretvalue and issecretvalue(text)) or type(text)~="string" then return end
+        local file,line=text:match("PatchToolsMaps[/\\](%w+)%.lua:%s*(%d+)")
+        if allowed[file] and #line<=6 then return file,tonumber(line) end
+    end
+    local file,line=source(entry.message)
+    if not file then file,line=source(entry.stack) end
+    return file,line
+end
+
+local function Security(lines,object,label,key)
+    if not object or type(issecurevariable)~="function" then return end
+    local ok,secure,owner=pcall(issecurevariable,object,key)
+    if not ok or (issecretvalue and issecretvalue(secure)) then return end
+    local state=secure and "secure" or Plain(owner)=="PatchToolsMaps" and "PatchToolsMaps" or "other"
+    lines[#lines+1]=label.."."..key.."="..state
+end
+
+local function Snapshot(lines)
+    Security(lines,EditModeManagerFrame,"EditMode","editModeSystemAnchorDirty")
+    Security(lines,ObjectiveTrackerFrame,"Tracker","Update")
+    Security(lines,_G,"Blizzard","ShouldShowMawBuffs")
+    local bg=BugGrabber
+    if not (bg and bg.GetDB and bg.GetSessionId) then return end
+    local ok,db=pcall(bg.GetDB,bg)
+    local valid,session=pcall(bg.GetSessionId,bg)
+    if not ok or type(db)~="table" or not valid or type(session)~="number" or session<0 then return end
+    local seen,count={},0
+    for i=#db,math.max(1,#db-99),-1 do
+        local entry=db[i]
+        if type(entry)=="table" and not entry.source and entry.session==session then
+            local fault=AuraFault(entry)
+            if not fault then
+                local file,line=Location(entry)
+                if file then fault=file..":"..line end
+            end
+            if fault and not seen[fault] then
+                lines[#lines+1]="BugGrabber session: "..fault
+                seen[fault]=true
+                count=count+1
+                if count==12 then break end
+            end
+        end
+    end
+end
+
+function Maps:MapReport(manual)
+    if not self.db.mapTrace and not manual then return "" end
+    local stats=self.db.mapTrace and Stats(self) or {}
     local lines={"PatchToolsMaps "..self.version.." / "..(PatchTools.isForever and "Forever" or "Era")}
     local _,build=GetBuildInfo()
     lines[#lines+1]="Build "..(tonumber(build) or 0).." / BugGrabber "..(BugGrabber and "yes" or "no")
-    for _,key in ipairs({"Refresh","Terrain","Transport","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","LuaErrors"}) do
+    lines[#lines+1]="Recording="..tostring(self.db.mapTrace==true).." customFrame="..tostring(self.db.customFrame==true)
+    if manual then Snapshot(lines) end
+    if not self.db.mapTrace then return table.concat(lines,"\n") end
+    for _,key in ipairs({"AuraEditMode","AuraMawBuffs","AuraSecret","AuraCombat","AuraOutsideCombat","AuraMapOpen","AuraMapClosed","Refresh","Terrain","Transport","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","LuaErrors"}) do
         local row=stats[key]
         local line=key.." n="..(row and row.n or 0)
         if row and row.max>0 then line=line..(" avg=%.3f ms max=%.3f ms"):format(row.total/row.n,row.max) end
@@ -89,19 +160,16 @@ function Maps:ClearMapTrace()
 end
 
 -- Parse only known source files. Never store raw error messages, stacks or locals.
-local allowed={}
-for name in ("Actions CombatPins Core DeferredPinInput EntranceIcons Forever Frame Locales MapTrace Nova Opacity Options OverlayData Places Reveal Terrain TerrainGeometry TramRecorder TramTimer Transit TransitComm TransitMapUtils TransitPins Window ZoneFollow Zoom"):gmatch("%S+") do
-    allowed[name]=true
-end
 function Maps:TraceLuaError(entry)
     if not self.db.mapTrace or type(entry)~="table" then return end
-    local function source(text)
-        if (issecretvalue and issecretvalue(text)) or type(text)~="string" then return end
-        local file,line=text:match("PatchToolsMaps[/\\](%w+)%.lua:%s*(%d+)")
-        if allowed[file] and #line<=6 then return file,tonumber(line) end
+    local fault=AuraFault(entry)
+    if fault then
+        self:RecordMapMetric(fault)
+        self:RecordMapMetric(InCombatLockdown() and "AuraCombat" or "AuraOutsideCombat",nil,true)
+        self:RecordMapMetric(self.map and self.map:IsShown() and "AuraMapOpen" or "AuraMapClosed",nil,true)
+        return
     end
-    local file,line=source(entry.message)
-    if not file then file,line=source(entry.stack) end
+    local file,line=Location(entry)
     if not file then return end
     self:RecordMapMetric("LuaErrors")
     local stats=Stats(self)
@@ -143,7 +211,6 @@ function Maps:InstallMapTrace()
 end
 
 function Maps:OpenMapTrace()
-    if not self.db.mapTrace then return end
     local f=self.traceWindow
     if not f then
         f=CreateFrame("Frame","PatchToolsMapsTraceWindow",UIParent,"BackdropTemplate")
@@ -196,10 +263,11 @@ function Maps:OpenMapTrace()
         f:SetScript("OnHide",function() f.report:ClearFocus(); f.url:ClearFocus() end)
         if UISpecialFrames then table.insert(UISpecialFrames,"PatchToolsMapsTraceWindow") end
     end
-    local stats=Stats(self)
+    local stats=self.db.mapTrace and Stats(self) or {}
+    f.done:SetShown(self.db.mapTrace==true)
     f.rounds,f.newTrips=stats.rounds or 0,{}
     f.faults,f.samples=stats.faults or 0,stats.samples or 0
-    f.url:SetText(url); f.report:SetText(self:MapReport())
+    f.url:SetText(url); f.report:SetText(self:MapReport(true))
     f:SetScale(math.min(1,(UIParent:GetWidth()-20)/610,(UIParent:GetHeight()-20)/515))
     f:Show(); f.scroll:SetVerticalScroll(0); f.report:SetFocus(); f.report:HighlightText()
 end

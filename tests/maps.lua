@@ -2097,7 +2097,14 @@ do
     local view=Maps.placeView
     view.viewport:SetSize(600,400)
     assert(not Maps:OpenPlace(3065) and not Maps:OpenPlace(34))
-    assert(#OpenDropdown(Maps.placesDropdown)==7)
+    assert(not rawget(Maps.placesDropdown,"dropdownInitialize"))
+    ToggleDropDownMenu=function() end
+    Maps.mapActions["PatchToolsMaps.quick"].options.onClick()
+    local quick=OpenDropdown(Maps.placesDropdown)
+    assert(#quick==8 and quick[8].text==Maps:T("TRACE_EXPORT"))
+    quick[8].func()
+    assert(Maps.traceWindow:IsShown() and not Maps.traceWindow.done:IsShown() and not Maps.db.mapStats)
+    Maps.traceWindow:Hide()
     UnitPosition=function() return 0,0,0,3065 end
     assert(not Maps:GetPlayerPlaceID())
     AtlasMaps={CF_HallofThanes={Module="Atlas_ClassicWoW",{"Test boss",3493}},
@@ -2288,7 +2295,7 @@ do
     UnitPosition=function() return 0,0,0,0 end
     map.GetMapID=function() return 1455 end
     Maps:UpdatePlaceAnchor()
-    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==8 and entries[8].hasArrow)
+    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==9 and entries[8].hasArrow)
     entries[7].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
     assert(not view.gnomerPortals[1]:IsShown() and not view.gnomerPortals[2]:IsShown())
     -- Raw tram XY needs a quarter-turn into the vertical WMO preview.
@@ -2353,7 +2360,7 @@ do
     end
     assert(not Maps:OpenPlace('oldIronforge'),'the special approach map is restricted to Ironforge and Dun Morogh')
     local overviewEntries=OpenDropdown(Maps.placesDropdown)
-    assert(#overviewEntries==8 and overviewEntries[7].value=='tram','the approach is not offered from overview menus')
+    assert(#overviewEntries==9 and overviewEntries[7].value=='tram','the approach is not offered from overview menus')
     C_Map.GetMapRectOnMap=function() return nil end
     Maps:UpdatePlaceAnchor(); assert(not Maps.placeAnchor:IsShown(),'unknown parent projection must not guess a position')
     map.GetMapID=function() return 1426 end
@@ -2509,5 +2516,21 @@ do
     stamp=stamp+86401; Maps:RemindMapTrace(); assert(#chat==2)
     Maps:ClearMapTrace()
     assert(not Maps.tripStarts and not Maps.db.mapStats)
+    local box=Maps.optionsUI.checks.mapTrace
+    box:SetChecked(false); box.scripts.OnClick(box)
+    local msg="GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'PatchToolsMaps'"
+    local errors={{session=7,message=msg,stack="ShouldShowMawBuffs PrivateName"},
+        {session=7,message="LUA_WARNING: "..msg,stack="InvokeOnAnyEditModeSystemAnchorChanged"},
+        {session=7,message="PatchToolsMaps/AtlasPanel.lua:42: PrivateName"},
+        {session=6,message=msg},{session=7,message=msg:gsub("PatchToolsMaps","Other")}}
+    BugGrabber.GetDB=function() return errors end
+    BugGrabber.GetSessionId=function() return 7 end
+    SlashCmdList.PATCHTOOLSMAPS("report")
+    local report=f.report:GetText()
+    assert(report:find("AuraMawBuffs") and report:find("AuraEditMode") and not report:find("AuraSecret"))
+    assert(report:find("AtlasPanel:42") and not report:find("PrivateName") and not Maps.db.mapStats and not Maps.db.mapTrace)
+    Maps.db.mapTrace=true
+    Maps:TraceLuaError(errors[1]); Maps:TraceLuaError(errors[2]); Maps:TraceLuaError(errors[5])
+    assert(Maps.db.mapStats.faults==2 and Maps:MapReport():find("AuraOutsideCombat n=2"))
     print("PASS clickable trace, deferred combat, redaction, trip statistics and snapshot acknowledgement")
 end

@@ -129,7 +129,9 @@ function Maps:Initialize()
         SLASH_PATCHTOOLSMAPS1="/ptmaps"
         SLASH_PATCHTOOLSMAPS2="/patchtoolsmaps"
         SlashCmdList.PATCHTOOLSMAPS=function(message)
-            if (message or ""):lower():match("^%s*debug%s*$") then
+            if (message or ""):lower():match("^%s*report%s*$") then
+                self:OpenMapTrace()
+            elseif (message or ""):lower():match("^%s*debug%s*$") then
                 if PT.OpenDebugReport then PT:OpenDebugReport()
                 else PT:Print(PT.locale=="deDE" and "Für den Diagnosebericht bitte PatchTools aktualisieren." or "Update PatchTools to use the diagnostic report.") end
             elseif (message or ""):lower():match("^%s*taint%s*$") then
@@ -170,7 +172,8 @@ events:SetScript("OnEvent",function(_,event,name)
             end
         elseif event=="ADDON_LOADED" or event=="PLAYER_LOGIN" then
             Maps:Attach()
-            if Maps.customFrame and not (InCombatLockdown and InCombatLockdown()) then
+            if Maps.customFrame and not (InCombatLockdown and InCombatLockdown())
+                and (event=="PLAYER_LOGIN" or Maps.map:IsShown()) then
                 Maps:DiscoverFrameWidgets(); Maps:LayoutCustomFrame()
                 if event=="PLAYER_LOGIN" then Maps:ApplyWindow() end
             end

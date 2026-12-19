@@ -77,6 +77,9 @@ function Maps:BuildOptions(parent)
     local status=Label(parent,"",-495)
     local reset=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
     reset:SetPoint("TOPLEFT",0,-525); reset:SetSize(350,27); reset:SetText(self:T("RESET"))
+    local export=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
+    export:SetPoint("TOPLEFT",365,-525); export:SetSize(195,27); export:SetText(self:T("TRACE_EXPORT"))
+    export:SetScript("OnClick",function() self:OpenMapTrace() end)
     local scale=Label(parent,"",-558)
     reset:SetScript("OnClick",function() self:ResetMap(); self:UpdateOptions() end)
     Label(detail,self:T("TERRAIN_TITLE"),-45,"GameFontNormal")
@@ -128,7 +131,6 @@ end
 function Maps:UpdateOptions()
     local ui=self.optionsUI
     if not ui then return end
-    if self.db.mapTrace then ui.copy:Enable() else ui.copy:Disable() end
     for key,box in pairs(ui.checks) do
         local value=self.db[key]
         if key=="shareArrivals" then

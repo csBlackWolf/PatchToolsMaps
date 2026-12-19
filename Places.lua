@@ -433,7 +433,7 @@ function Maps:InstallQuickMenu()
     if self.placesDropdown then return end
     local dropdown=CreateFrame("Frame","PatchToolsMapsPlacesDropdown",self.map,"UIDropDownMenuTemplate")
     self.placesDropdown=dropdown
-    UIDropDownMenu_Initialize(dropdown,function(_,level)
+    local function populate(_,level)
         local places=self:GetPlaces() or {}
         local instances=level==2 and UIDROPDOWNMENU_MENU_VALUE=="instances"
         if level and level>1 and not instances then return end
@@ -481,10 +481,23 @@ function Maps:InstallQuickMenu()
             info.hasArrow,info.notCheckable=true,true
             UIDropDownMenu_AddButton(info,level)
         end
-    end)
+        if not instances then
+            local report=UIDropDownMenu_CreateInfo()
+            report.text,report.notCheckable=self:T("TRACE_EXPORT"),true
+            report.func=function() self:OpenMapTrace() end
+            UIDropDownMenu_AddButton(report,level)
+        end
+    end
+    -- Avoid touching shared Blizzard dropdown state during addon loading.
     self:RegisterMapAction("PatchToolsMaps.quick",{
         icon="Interface\\Icons\\INV_Misc_Map_01",tooltip=function() return self:T("QUICK_MENU") end,
-        onClick=function(button) ToggleDropDownMenu(1,nil,dropdown,button,0,0) end,
+        onClick=function(button)
+            if not self.quickInitialized then
+                UIDropDownMenu_Initialize(dropdown,populate)
+                self.quickInitialized=true
+            end
+            ToggleDropDownMenu(1,nil,dropdown,button,0,0)
+        end,
     })
 end
 

@@ -1,0 +1,32 @@
+# Offline test. Never read or replace a real credential.
+$ErrorActionPreference='Stop'
+$reader=Join-Path $PSScriptRoot 'Get-Reports.ps1'
+$old=$env:LOCALAPPDATA
+$env:LOCALAPPDATA=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+function Read-Host($Prompt,[switch]$AsSecureString) {
+    if ($AsSecureString) { return ConvertTo-SecureString 'synthetic-only' -AsPlainText -Force }
+    if ($Prompt -like '*account*') { return ('a'*32) }
+    return '00000000-0000-0000-0000-000000000001'
+}
+function Invoke-RestMethod($Uri,$Method,$Headers,$ContentType,$Body,$MaximumRedirection,$TimeoutSec) {
+    $query=$Body | ConvertFrom-Json
+    if ($Method -ne 'Post' -or $MaximumRedirection -ne 0 -or $Headers.Authorization -ne 'Bearer synthetic-only' -or
+        $Uri -notlike 'https://api.cloudflare.com/client/v4/accounts/*/d1/database/*/query' -or
+        $query.sql -notlike 'SELECT * FROM meldungen WHERE *' -or $query.params[0] -ne '-6 days' -or $query.params[1] -ne 12) { throw 'Bad request' }
+    return @{success=$true;result=@(@{success=$true;results=$rows})}
+}
+try {
+    $rows=@()
+    & $reader -Setup -Days 7 -Limit 12
+    $rows=@(@{datum='2026-01-02';spiel='Era';anzahl=3;unexpected='private'})
+    $data=& $reader -Days 7 -Limit 12
+    if ($data.anzahl -ne 3 -or $data.unexpected) { throw 'Unexpected report' }
+    'PASS: offline setup, encrypted credential reuse, empty response and report fields'
+} finally {
+    $folder=Join-Path $env:LOCALAPPDATA 'PatchTools'
+    $file=Join-Path $folder 'reports-d1.xml'
+    if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+    if (Test-Path -LiteralPath $folder) { [IO.Directory]::Delete($folder) }
+    if (Test-Path -LiteralPath $env:LOCALAPPDATA) { [IO.Directory]::Delete($env:LOCALAPPDATA) }
+    $env:LOCALAPPDATA=$old
+}

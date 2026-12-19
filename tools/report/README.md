@@ -18,3 +18,19 @@ excludes synthetic build 999999. Counts are submissions, not distinct users.
 The Worker caps daily groups at 500 and hits per group at 9999. The next valid
 submission removes groups aged 30 UTC days or more. No scheduled deletion.
 The manual GitHub link is public and separate from private reporting.
+
+## Windows read access
+
+Run `./tools/report/Get-Reports.ps1 -Setup` from the PatchToolsMaps checkout
+in a private local PowerShell terminal. Enter the Cloudflare account ID, UUID
+of the patchtools-reports D1 database and a dedicated D1 Read token scoped to
+the correct account. The token can read other databases in that account if its
+permissions cover them. The script uses only the fixed meldungen query.
+After a successful query the credential is stored with Windows user encryption
+at %LOCALAPPDATA%/PatchTools/reports-d1.xml. Other processes running as this
+Windows user can use it. Revoke the token in Cloudflare to remove API access.
+
+Use `./tools/report/Get-Reports.ps1 -Status` for local configuration status.
+Use `./tools/report/Get-Reports.ps1 -Days 7 -Limit 50` for the latest groups.
+Run `./tools/report/test-reader.ps1` for an offline test with synthetic data.
+Never paste tokens into chat, command arguments, or the repository.

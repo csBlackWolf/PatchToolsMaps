@@ -72,9 +72,12 @@ function Maps:Attach()
     if type(self.map.OnMapChanged)=="function" then
         hooksecurefunc(self.map,"OnMapChanged",function()
             local destination=self.map:GetMapID()
-            local fit=self.rightClickOrigin and self.rightClickOrigin~=destination
+            local fit=(self.followFitDestination and self.followFitDestination==destination)
+                or (self.rightClickOrigin and self.rightClickOrigin~=destination)
+            local ticket={}
+            self.mapChangeTicket=ticket
             C_Timer.After(0,function()
-                if self.map:GetMapID()~=destination then return end
+                if self.mapChangeTicket~=ticket or self.map:GetMapID()~=destination then return end
                 if self.customFrame and self:UseCustomFrame() and self.map:IsShown() then self:Refresh() end
                 self:QueueRememberedZoom(fit)
             end)
@@ -88,7 +91,7 @@ function Maps:Attach()
         hooksecurefunc(self.map,"OnCanvasScaleChanged",function()
             self:SyncMarkerScale(self.map:GetCanvas(),self.map.ScrollContainer:GetCanvasScale())
             local layer=self:GetReadyLayerIndex()
-            if layer and layer~=lastLayer then lastLayer=layer; Reveal() end
+            if layer and layer~=lastLayer then lastLayer=layer; self:RefreshReveal() end
         end)
     end
     if self.map:IsShown() then self:Refresh(true); self:QueueRememberedZoom() end

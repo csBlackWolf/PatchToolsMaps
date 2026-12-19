@@ -19,7 +19,16 @@ function Maps:FlushZoneFollow()
     -- current location; never take a stale queued destination after a teleport.
     local current=self:GetPlayerMapID()
     if current and current~=pending.from then
+        -- Carry an overview across the border without overwriting the
+        -- destination's saved zoom for later manual visits.
+        local scroll=self.map.ScrollContainer
+        local first=scroll and scroll.zoomLevels and scroll.zoomLevels[1]
+        local scale=first and scroll:GetCanvasScale()
+        if scale and first.scale and scale<=first.scale+.000001 then
+            self.followFitDestination=current
+        end
         self.map:SetMapID(current)
+        self.followFitDestination=nil
         if self.db.mapTrace then self:CheckMap("ZoneFollow",self.map:GetMapID()==current) end
     end
 end

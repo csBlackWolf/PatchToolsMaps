@@ -5,6 +5,7 @@ local _, Maps = ...
 -- Experimental Forever zoom requires the deferred marker input guard.
 function Maps:ClearExtraZoom()
     self.extraZoomScale=nil
+    self.wheelX,self.wheelY=nil,nil
 end
 
 function Maps:CaptureViewportInputs(stage)
@@ -166,6 +167,27 @@ local function setPlayerPan(maps,scroll,x,y)
     end
 end
 
+-- The XML wheel handler can snap to a native level before our post-hook.
+-- Keep the last displayed center in addon state, including manual pans.
+local function rememberCenter(maps,scroll)
+    if maps.extraZoomScale and scroll:GetCanvasScale()==maps.extraZoomScale then
+        maps.wheelX,maps.wheelY=scroll:GetNormalizedHorizontalScroll(),scroll:GetNormalizedVerticalScroll()
+    end
+end
+
+local function applyCenter(maps,scroll,scale,x,y)
+    -- Era ignores ignoreScaleRatio. Seed both pan endpoints so native
+    -- interpolation leaves the requested center intact at any zoom ratio.
+    if not PatchTools.isForever and type(scroll.MarkCanvasDirty)=="function"
+        and type(scroll.GetCurrentScrollX)=="function" and type(scroll.GetCurrentScrollY)=="function"
+        and type(scroll.SetPanTarget)=="function" then
+        maps:CallMapFunction(scroll.SetPanTarget,scroll,scroll:GetCurrentScrollX(),scroll:GetCurrentScrollY())
+        maps:CallMapFunction(scroll.MarkCanvasDirty,scroll)
+        maps:CallMapFunction(scroll.SetPanTarget,scroll,x,y)
+    end
+    maps:CallMapFunction(scroll.InstantPanAndZoom,scroll,scale,x,y,true)
+end
+
 function Maps:InstallPlayerPan(scroll)
     local downX,downY,elapsed
     local function CheckDrag()
@@ -183,7 +205,11 @@ function Maps:InstallPlayerPan(scroll)
         end
     end)
     scroll:HookScript("OnMouseUp",function(_,button)
-        if button=="LeftButton" then CheckDrag(); downX,downY=nil,nil end
+        if button=="LeftButton" then
+            CheckDrag()
+            downX,downY=nil,nil
+            rememberCenter(self,scroll)
+        end
     end)
     self.map:HookScript("OnHide",function()
         self.followPaused,self.followLastX=nil,nil
@@ -200,6 +226,7 @@ function Maps:InstallPlayerPan(scroll)
         elapsed=0
         local first=scroll.zoomLevels and scroll.zoomLevels[1]
         if not first or InCombatLockdown() then return end
+        rememberCenter(self,scroll)
         local scale=scroll:GetCanvasScale()
         if not positiveScale(scale) or scale<=first.scale+.000001 then self.followLastX=nil; return end
         local x,y=self:PlayerZoomPosition(scroll)
@@ -266,6 +293,7 @@ function Maps:QueueRememberedZoom(fit)
         self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,px or x or .5,py or y or .5,px~=nil)
         if self.db.mapTrace then self:CheckMap("ZoomRestore",math.abs(scroll:GetCanvasScale()-target)<.0001) end
         self.extraZoomScale=self.db.extendedZoom and target>first.scale and target or nil
+        rememberCenter(self,scroll)
     end)
 end
 
@@ -282,7 +310,7 @@ function Maps:InstallZoom(scroll)
     scroll:HookScript("OnMouseDown",function(_,button)
         self.rightClickOrigin=button=="RightButton" and self.map:GetMapID() or nil
     end)
-    self.map:HookScript("OnHide",function() self.rightClickOrigin=nil end)
+    self.map:HookScript("OnHide",function() self.rightClickOrigin=nil; self.mapChangeTicket=nil end)
     scroll:HookScript("OnMouseUp",function(_,button)
         if button=="RightButton" then
             self:ClearExtraZoom()
@@ -294,6 +322,7 @@ function Maps:InstallZoom(scroll)
     -- XML already holds the original method as its event handler. Hook the
     -- actual script so hardware wheel events reach us on every map type.
     scroll:HookScript("OnMouseWheel", function(_, delta)
+        self.mapChangeTicket=nil
         self:CaptureScrollSecurity("wheel entry")
         local diagnostic=self.zoomDiagnostics
         diagnostic.calls=diagnostic.calls+1
@@ -336,6 +365,7 @@ function Maps:InstallZoom(scroll)
         if scroll.GetNormalizedHorizontalScroll then
             x, y = scroll:GetNormalizedHorizontalScroll(), scroll:GetNormalizedVerticalScroll()
         end
+        local nativeX,nativeY=x,y
         if scroll.GetCursorPosition and scroll.Child then
             local cx, cy = scroll:GetCursorPosition()
             local left, top = scroll.Child:GetLeft(), scroll.Child:GetTop()
@@ -346,10 +376,22 @@ function Maps:InstallZoom(scroll)
             end
         end
         diagnostic.reason,diagnostic.target="applied",target
-        self.extraZoomScale = target > minimum + .000001 and target or nil
         local px,py
         if target>minimum and (self.db.centerOnZoom or self.db.followPlayer) then px,py=self:PlayerZoomPosition(scroll) end
-        self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,px or x,py or y,px~=nil)
+        local current=scroll:GetCanvasScale()
+        if px then
+            self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,px,py,true)
+        elseif target>minimum and self.extraZoomScale and self.wheelX and self.wheelY
+            and math.abs(current-scale)>.000001 then
+            -- Cursor offset in canvas units scales inversely with zoom.
+            -- Undo the native intermediate step before anchoring the new view.
+            local factor=current/scale-current/target
+            applyCenter(self,scroll,target,self.wheelX+(x-nativeX)*factor,self.wheelY+(y-nativeY)*factor)
+        else
+            self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,x,y,false)
+        end
+        self.extraZoomScale = target > minimum + .000001 and target or nil
+        rememberCenter(self,scroll)
         diagnostic.after=scroll:GetCanvasScale()
         if self.db.mapTrace then self:CheckMap("Zoom",positiveScale(diagnostic.after) and math.abs(diagnostic.after-target)<.0001) end
     end)

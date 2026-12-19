@@ -734,6 +734,39 @@ do
     if not era then Maps.pinInputGuard={} end
     scroll.currentScale=2; Maps:ClearExtraZoom()
     Wheel(1)
+    do
+        -- Blizzard resets the viewport to the native minimum before the
+        -- addon wheel hook. A single step back must keep the northern edge.
+        local oldH,oldV=scroll.GetNormalizedHorizontalScroll,scroll.GetNormalizedVerticalScroll
+        local oldZoom,oldCursor=scroll.InstantPanAndZoom,scroll.GetCursorPosition
+        local oldX,oldY,oldTarget,oldDirty=scroll.GetCurrentScrollX,scroll.GetCurrentScrollY,scroll.SetPanTarget,scroll.MarkCanvasDirty
+        local x,y=.63,.2
+        scroll.GetNormalizedHorizontalScroll=function() return x end
+        scroll.GetNormalizedVerticalScroll=function() return y end
+        scroll.GetCurrentScrollX,scroll.GetCurrentScrollY=scroll.GetNormalizedHorizontalScroll,scroll.GetNormalizedVerticalScroll
+        local child,normH,normV=rawget(scroll,'Child'),rawget(scroll,'NormalizeHorizontalSize'),rawget(scroll,'NormalizeVerticalSize')
+        scroll.Child={GetLeft=function() return 0 end,GetTop=function() return 1 end}
+        scroll.GetCursorPosition=function() return .6,.9 end
+        scroll.NormalizeHorizontalSize=function(_,v) return v end
+        scroll.NormalizeVerticalSize=scroll.NormalizeHorizontalSize
+        scroll.MarkCanvasDirty=function() end
+        scroll.SetPanTarget=function(_,a,b) x,y=a,b end
+        scroll.InstantPanAndZoom=function(self,z,a,b,skip)
+            local ratio=(era or not skip) and self.currentScale/z or 0
+            x=a+(x-a)*ratio
+            y=math.max(.5/z,b+(y-b)*ratio)
+            self.currentScale=z
+        end
+        scroll.scripts.OnMouseUp(scroll,"LeftButton")
+        x,y=.5,.5
+        Wheel(-1)
+        assert(scroll.currentScale==2 and math.abs(x-.62)<.00001 and math.abs(y-.25)<.00001)
+        scroll.Child,scroll.NormalizeHorizontalSize,scroll.NormalizeVerticalSize=child,normH,normV
+        scroll.GetNormalizedHorizontalScroll,scroll.GetNormalizedVerticalScroll=oldH,oldV
+        scroll.InstantPanAndZoom,scroll.GetCursorPosition=oldZoom,oldCursor
+        scroll.GetCurrentScrollX,scroll.GetCurrentScrollY,scroll.SetPanTarget,scroll.MarkCanvasDirty=oldX,oldY,oldTarget,oldDirty
+        Wheel(1)
+    end
     local ratio=Maps.windowDB.zoomByMap[map:GetMapID()]
     assert(ratio==2.5)
     map:Hide(); scroll.currentScale=1; map:Show()
@@ -749,6 +782,20 @@ do
         assert(Maps.windowDB.zoomByMap[1415]==2)
         map:OnMapChanged()
         assert(scroll.currentScale==2)
+        local set,best,pending,follow=map.SetMapID,C_Map.GetBestMapForUnit,Maps.zoneFollowPending,Maps.db.followPlayerZone
+        Maps.db.followPlayerZone=true
+        map.GetMapID=original
+        Maps.zoneFollowPending={from=map:GetMapID()}
+        C_Map.GetBestMapForUnit=function() return 1415 end
+        map.SetMapID=function(_,id)
+            map.GetMapID=function() return id end
+            scroll.currentScale=1.5
+            map:OnMapChanged()
+        end
+        scroll.currentScale=1
+        Maps:FlushZoneFollow()
+        assert(scroll.currentScale==1 and Maps.windowDB.zoomByMap[1415]==2)
+        map.SetMapID,C_Map.GetBestMapForUnit,Maps.zoneFollowPending,Maps.db.followPlayerZone=set,best,pending,follow
         Maps.windowDB.zoomByMap[1415]=nil
         map.GetMapID=original
     end

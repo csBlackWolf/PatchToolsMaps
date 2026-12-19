@@ -31,6 +31,9 @@ function Maps:SizeEntranceIcon(button,scale,overview,canvas)
     if type(scale)~="number" or scale<=0 then scale=1 end
     local portal=button.entranceKind=="dungeon" or button.entranceKind=="raid"
     local size=overview and (button.entranceKind=="tramStop" and 22 or 16) or portal and 32 or button.entranceKind=="tramStop" and 32 or 20
+    if canvas and portal then
+        size=overview and (self.map:GetMapID()==947 and 16 or 24) or 36
+    end
     if canvas then self:SizeMarker(button,canvas,size,scale)
     else button:SetSize(size/scale,size/scale); button.ptmSize=nil end
     if rawget(button,"entranceBadge") then
@@ -81,4 +84,24 @@ function Maps:SyncMarkerScale(canvas,scale)
     for pin,pixels in pairs(self.markerPixels) do
         if pin.ptmCanvas==canvas and pin:IsShown() then Resize(pin,pixels,scale) end
     end
+end
+
+-- Always pass zone coordinates, even when the button is on a continent.
+function Maps:SetMarkerWaypoint(zone,x,y,title)
+    if not zone or not x or not y or x<0 or x>1 or y<0 or y>1 then return false end
+    if TomTom and type(TomTom.AddWaypoint)=="function" and type(TomTom.SetCrazyArrow)=="function" then
+        local opts={title=title,source="PatchToolsMaps",crazy=false}
+        local ok,uid=pcall(TomTom.AddWaypoint,TomTom,zone,x,y,opts)
+        -- AddWaypoint returns an existing waypoint without activating its arrow.
+        if ok and uid and pcall(TomTom.SetCrazyArrow,TomTom,uid,opts.arrivaldistance or 10,title) then return true end
+    end
+    if not (C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates) then return false end
+    if C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(zone) then return false end
+    local point=UiMapPoint.CreateFromCoordinates(zone,x,y)
+    local ok,result=pcall(C_Map.SetUserWaypoint,point)
+    if not ok or result==false then return false end
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+        pcall(C_SuperTrack.SetSuperTrackedUserWaypoint,true)
+    end
+    return true
 end

@@ -71,9 +71,12 @@ function Maps:Attach()
     end
     if type(self.map.OnMapChanged)=="function" then
         hooksecurefunc(self.map,"OnMapChanged",function()
+            local destination=self.map:GetMapID()
+            local fit=self.rightClickOrigin and self.rightClickOrigin~=destination
             C_Timer.After(0,function()
+                if self.map:GetMapID()~=destination then return end
                 if self.customFrame and self:UseCustomFrame() and self.map:IsShown() then self:Refresh() end
-                self:QueueRememberedZoom()
+                self:QueueRememberedZoom(fit)
             end)
         end)
     end

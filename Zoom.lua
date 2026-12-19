@@ -226,20 +226,20 @@ function Maps:RememberZoom(scroll)
     saved[id]=scale/first.scale
 end
 
-function Maps:QueueRememberedZoom()
+function Maps:QueueRememberedZoom(fit)
     self.zoomRestoreTicket=nil
     local saved=self.windowDB.zoomByMap
-    if not self.db.rememberZoom or type(saved)~="table" or InCombatLockdown()
+    if (not fit and (not self.db.rememberZoom or type(saved)~="table")) or InCombatLockdown()
         or not self.map:IsShown() then return end
     local id=self.map:GetMapID()
-    local ratio=saved[id]
+    local ratio=fit and 1 or saved[id]
     if not positiveScale(ratio) then return end
     local ticket={}
     self.zoomRestoreTicket=ticket
     C_Timer.After(0,function()
         if self.zoomRestoreTicket~=ticket then return end
         self.zoomRestoreTicket=nil
-        if not self.db.rememberZoom or InCombatLockdown() or not self.map:IsShown()
+        if (not fit and not self.db.rememberZoom) or InCombatLockdown() or not self.map:IsShown()
             or self.map:GetMapID()~=id or self.resetViewPending
             or (self.placeView and self.placeView:IsShown()) then return end
         if PatchTools.isForever and not self.pinInputGuard then return end
@@ -247,6 +247,11 @@ function Maps:QueueRememberedZoom()
         if self.map:IsProtected() or scroll:IsProtected() or self.map:GetCanvas():IsProtected() then return end
         local first=scroll.zoomLevels and scroll.zoomLevels[1]
         if not first or not positiveScale(first.scale) then return end
+        if fit then
+            self:ClearExtraZoom()
+            self:CallMapFunction(scroll.InstantPanAndZoom,scroll,first.scale,.5,.5,true)
+            return
+        end
         local maximum=scroll:GetScaleForMaxZoom()
         if not positiveScale(maximum) then return end
         local target=math.max(first.scale,math.min(first.scale*ratio,maximum*(self.db.extendedZoom and 4 or 1)))
@@ -267,8 +272,17 @@ function Maps:InstallZoom(scroll)
     self.zoomDiagnostics={calls=0,reason="ready"}
     -- Registering a script alone does not guarantee the frame receives wheels.
     scroll:EnableMouseWheel(true)
+    -- Native navigation runs before the mouse-up hook. Only a map change
+    -- during this gesture should bypass the saved zoom for its destination.
+    scroll:HookScript("OnMouseDown",function(_,button)
+        self.rightClickOrigin=button=="RightButton" and self.map:GetMapID() or nil
+    end)
+    self.map:HookScript("OnHide",function() self.rightClickOrigin=nil end)
     scroll:HookScript("OnMouseUp",function(_,button)
-        if button=="RightButton" then self:ClearExtraZoom() end
+        if button=="RightButton" then
+            self:ClearExtraZoom()
+            self.rightClickOrigin=nil
+        end
     end)
     -- Use the native pan/zoom operation; never replace methods or extend the
     -- zoomLevels table shared with protected map pins.

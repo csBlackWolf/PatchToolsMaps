@@ -121,7 +121,7 @@ C_Map={GetMapArtLayers=function() return {{layerWidth=1000,layerHeight=660}} end
 local noop=function() end
 GameTooltip={IsOwned=function() return false end,SetOwner=noop,SetText=noop,AddLine=noop,Show=noop}
 CreateFrame=function(_,_,parent)
-    return {parent=parent,RegisterEvent=noop,SetScript=function(f,k,v) f[k]=v end,
+    return {parent=parent,RegisterForClicks=noop,RegisterEvent=noop,SetScript=function(f,k,v) f[k]=v end,
         GetParent=function(f) return f.parent end,SetParent=function(f,v) f.parent=v end,
         CreateTexture=function() return {SetAllPoints=noop,SetTexture=noop,SetTexCoord=noop} end,
         GetFrameLevel=function(f) return f.level end,SetFrameLevel=function(f,v) f.level=v end,
@@ -166,6 +166,22 @@ assert(boat.shown and boat.x==330 and boat.y==-264)
 print("PASS visible Auberdine docks before calibration and vehicle within native map bounds")
 
 local dock=t.pins["293/2"]
+do
+    local oldTom,oldControl=TomTom,IsControlKeyDown
+    local target
+    TomTom={AddWaypoint=function(_,zone,x,y) return {zone,x,y} end,
+        SetCrazyArrow=function(_,uid) target=uid end}
+    IsControlKeyDown=function() return false end
+    dock:OnClick("RightButton")
+    assert(not target and not boat.OnClick)
+    IsControlKeyDown=function() return true end
+    dock:OnClick("RightButton")
+    assert(target[1]==1439 and target[2]==.33 and target[3]==.4)
+    for _,pin in pairs(t.pins) do
+        assert((pin.OnClick~=nil)==(pin.kind:sub(-4)=="Stop"))
+    end
+    TomTom,IsControlKeyDown=oldTom,oldControl
+end
 a:SyncMarkerScale(canvas,3)
 assert(dock.width==7 and boat.width==9)
 a:SyncMarkerScale(canvas,1)

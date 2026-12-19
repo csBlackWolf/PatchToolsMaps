@@ -45,6 +45,17 @@ local function project(mapID,world,north,west)
     return x,y
 end
 
+local function stopPosition(route,index,mapID)
+    local pos=route.points[route.stops[index][3]]
+    local x,y=project(mapID,pos[2],pos[3],pos[4])
+    if x or mapID~=route.zones[index] then return x,y end
+    local region=Maps.terrainCatalog[PatchTools.isForever and "forever" or "era"].maps[mapID]
+    if region then
+        local b=region.bounds
+        return (b.west-pos[4])/(b.west-b.east),(b.north-pos[3])/(b.north-b.south)
+    end
+end
+
 function T:Pin(key,id,index,parent)
     self.pins=self.pins or {}
     local pin=self.pins[key]
@@ -64,6 +75,15 @@ function T:Pin(key,id,index,parent)
                 if not index or i==index then GameTooltip:AddLine(self:StopText(id,i,self:Now()),1,.85,.45,true) end
             end
             GameTooltip:Show()
+        end
+        if index then
+            pin:RegisterForClicks("RightButtonUp")
+            pin:SetScript("OnClick",function(_,button)
+                if button~="RightButton" or not IsControlKeyDown() then return end
+                local zone=route.zones[index]
+                local x,y=stopPosition(route,index,zone)
+                Maps:SetMarkerWaypoint(zone,x,y,label(route))
+            end)
         end
         pin:SetScript("OnEnter",showTooltip)
         pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
@@ -123,21 +143,11 @@ function T:Draw()
                 end
             end
         elseif layer then
-            for i,stop in ipairs(route.stops) do
-                local pos=route.points[stop[3]]
+            for i=1,#route.stops do
                 local key=id*10+i
                 local loc=self.dockLocations[key]
                 if not loc or (not loc.x and now>=loc.retry) then
-                    local x,y=project(mapID,pos[2],pos[3],pos[4])
-                    if not x and mapID==route.zones[i] then
-                        local flavor=PatchTools.isForever and "forever" or "era"
-                        local region=Maps.terrainCatalog[flavor].maps[mapID]
-                        if region then
-                            local b=region.bounds
-                            x=(b.west-pos[4])/(b.west-b.east)
-                            y=(b.north-pos[3])/(b.north-b.south)
-                        end
-                    end
+                    local x,y=stopPosition(route,i,mapID)
                     loc={x=x,y=y,retry=now+3}
                     self.dockLocations[key]=loc
                 end

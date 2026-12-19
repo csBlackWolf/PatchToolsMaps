@@ -1,8 +1,42 @@
 local _, Maps = ...
 local names={gnomerApproach="PLACE_GNOMER_ACCESS",oldIronforge="PLACE_OLD_IF",tram="PLACE_TRAM",
-    [34]="PLACE_STOCKADES",[36]="PLACE_DEADMINES",[90]="PLACE_GNOMEREGAN",[43]="PLACE_WAILING",[249]="PLACE_ONYXIA",[389]="PLACE_RAGEFIRE",[3065]="PLACE_IF_DUNGEON"}
-local instanceIDs={34,36,43,90,249,389,3065}
+    [34]="PLACE_STOCKADES",[36]="PLACE_DEADMINES",[90]="PLACE_GNOMEREGAN",[43]="PLACE_WAILING",[249]="PLACE_ONYXIA",[389]="PLACE_RAGEFIRE",[3065]="PLACE_IF_DUNGEON",
+    [309]="PLACE_ZULGURUB",
+    [533]="PLACE_NAXXRAMAS",
+    [509]="PLACE_THERUINSOFAHNQIRAJ",
+    [531]="PLACE_THETEMPLEOFAHNQIRAJ",
+    [409]="PLACE_MOLTENCORE",
+    [469]="PLACE_BLACKWINGLAIR",
+    [33]="PLACE_SHADOWFANGKEEP",
+    [48]="PLACE_BLACKFATHOMDEEPSA",
+    [47]="PLACE_RAZORFENKRAUL",
+    [129]="PLACE_RAZORFENDOWNS",
+    [70]="PLACE_ULDAMAN",
+    [209]="PLACE_ZULFARRAK",
+    [349]="PLACE_MARAUDON",
+    [109]="PLACE_THESUNKENTEMPLE",
+    [289]="PLACE_SCHOLOMANCE",
+    [329]="PLACE_STRATHOLME",
+}
+local instanceIDs={34,36,43,90,249,389,3065,33,48,47,129,70,209,349,109,289,329,309,409,469,509,531,533}
 local atlasKeys={
+    [309]="CL_ZulGurub",
+    [533]="CL_Naxxramas",
+    [509]="CL_TheRuinsofAhnQiraj",
+    [531]="CL_TheTempleofAhnQiraj",
+    [409]="CL_MoltenCore",
+    [469]="CL_BlackwingLair",
+    [33]="CL_ShadowfangKeep",
+    [48]="CL_BlackfathomDeepsA",
+    [47]="CL_RazorfenKraul",
+    [129]="CL_RazorfenDowns",
+    [70]="CL_Uldaman",
+    [209]="CL_ZulFarrak",
+    [349]="CL_Maraudon",
+    [109]="CL_TheSunkenTemple",
+    [289]="CL_Scholomance",
+    [329]="CL_Stratholme",
+
     [34]="CL_TheStockade",[36]="CL_TheDeadmines",[43]="CL_WailingCaverns",
     [90]="CL_Gnomeregan",[249]="CL_OnyxiasLair",[389]="CL_RagefireChasm",
     [3065]="CF_HallofThanes",
@@ -24,6 +58,7 @@ local function AtlasKey(id)
     if type(id)=="string" and id:match("^C[FL]_%w+$") and not id:match("Ent$") then key=id end
     if key and PatchTools.isForever then
         local variant=key:gsub("^CL_","CF_")
+        if id==349 then variant="CF_MaraudonA" end
         if AtlasMaps[variant] or id==389 or key=="CL_RagefireChasm" then key=variant end
     elseif key and key:match("^CF_") then return end
     local entry=key and AtlasMaps[key]
@@ -157,27 +192,39 @@ local function ProjectRect(from,to,x,y)
     if x>=0 and x<=1 and y>=0 and y<=1 then return x,y end
 end
 
+-- UiMapAssignment for 1414/1415 is identical in Era and Forever.
+-- Some clients return an empty zone rectangle on the continent map.
+local continentBounds={
+    [1414]={north=12799.9,south=-11733.3,west=17066.6,east=-19733.21},
+    [1415]={north=7466.6,south=-16000,west=16000,east=-19199.9},
+}
+local function ProjectOverview(zone,continent,target,x,y,source)
+    local px,py=ProjectRect(zone,target,x,y)
+    if px then return px,py end
+    if target==947 then px,py=ProjectRect(zone,continent,x,y) end
+    if not px and source then
+        local b=source.bounds
+        px,py=ProjectWorld(continentBounds[continent],b.north-y*(b.north-b.south),b.west-x*(b.west-b.east))
+    end
+    if target==continent then return px,py end
+    if px then return ProjectRect(continent,target,px,py) end
+end
+
 function Maps:GetPlaceAnchorPosition(mapID)
     if mapID==1455 then return .440,.519 end
     if mapID~=1426 and mapID~=1415 and mapID~=947 then return end
+    if mapID~=1426 then
+        local regions=self.terrainCatalog[PatchTools.isForever and "forever" or "era"].maps
+        return ProjectOverview(1455,1415,mapID,.440,.519,regions[1455])
+    end
     local x,y=ProjectRect(1455,mapID,.440,.519)
     if x then return x,y end
-    if mapID==1426 then
-        -- Ironforge's native parent is the continent, not Dun Morogh.
-        -- A sibling rectangle may be unavailable; both verified terrain
-        -- regions still share the same Azeroth world-coordinate system.
-        local product=PatchTools.isForever and "forever" or "era"
-        local maps=self.terrainCatalog[product].maps
-        local city,zone=maps[1455].bounds,maps[1426].bounds
-        local north=city.north-(city.north-city.south)*.519
-        local west=city.west-(city.west-city.east)*.440
-        x,y=(zone.west-west)/(zone.west-zone.east),(zone.north-north)/(zone.north-zone.south)
-        if x>=0 and x<=1 and y>=0 and y<=1 then return x,y end
-    elseif mapID==947 then
-        -- Some clients expose only the successive parent rectangles.
-        x,y=ProjectRect(1455,1415,.440,.519)
-        if x then return ProjectRect(1415,947,x,y) end
-    end
+    -- Ironforge and Dun Morogh may be siblings without a native rectangle.
+    local regions=self.terrainCatalog[PatchTools.isForever and "forever" or "era"].maps
+    local city,zone=regions[1455].bounds,regions[1426].bounds
+    local north=city.north-(city.north-city.south)*.519
+    local west=city.west-(city.west-city.east)*.440
+    return ProjectWorld(zone,north,west)
 end
 
 function Maps:ZoomPlace(delta)
@@ -243,6 +290,21 @@ local dungeonDoors={
     {id=43,zone=1413,continent=1414,x=.460,y=.363},
     {id=389,zone=1454,surrounding=1411,continent=1414,x=.528,y=.496},
     {id=249,zone=1445,continent=1414,x=.52,y=.76,raid=true},
+    {id=309,zone=1434,continent=1415,north=-11916.06,west=-1224.58,raid=true},
+    {id=533,zone=1423,continent=1415,north=3133.15,west=-3730.29,raid=true},
+    -- The two raids share the same approach on the surface.
+    {id=509,zone=1451,continent=1414,north=-8114.46,west=1526.37,raid=true,choices={509,531}},
+    {id=409,zone=1428,surrounding=1427,continent=1415,north=-7510.87,west=-1035.87,raid=true,choices={409,469}},
+    {id=33,zone=1421,continent=1415,north=-231,west=1572},
+    {id=48,zone=1440,continent=1414,x=.145,y=.142},
+    {id=47,zone=1413,continent=1414,x=.429,y=.902},
+    {id=129,zone=1413,continent=1414,x=.49,y=.939},
+    {id=70,zone=1418,continent=1415,x=.446,y=.121},
+    {id=209,zone=1446,continent=1414,x=.387,y=.2},
+    {id=349,zone=1443,continent=1414,x=.296,y=.625},
+    {id=109,zone=1435,continent=1415,x=.699,y=.536},
+    {id=289,zone=1422,continent=1415,north=1274.78,west=-2552.56},
+    {id=329,zone=1423,continent=1415,north=3392.32,west=-3378.48},
 }
 
 local function DoorPosition(door,mapID,regions)
@@ -259,13 +321,8 @@ local function DoorPosition(door,mapID,regions)
             local b=source.bounds
             return ProjectWorld(dest.bounds,b.north-y*(b.north-b.south),b.west-x*(b.west-b.east))
         end
-    elseif mapID==door.continent then
-        return ProjectRect(door.zone,mapID,x,y)
-    elseif mapID==947 then
-        local wx,wy=ProjectRect(door.zone,mapID,x,y)
-        if wx then return wx,wy end
-        x,y=ProjectRect(door.zone,door.continent,x,y)
-        if x then return ProjectRect(door.continent,947,x,y) end
+    elseif mapID==door.continent or mapID==947 then
+        return ProjectOverview(door.zone,door.continent,mapID,x,y,source)
     end
 end
 
@@ -553,7 +610,17 @@ function Maps:InstallPlaces()
         self.tramEntrances[i],view.tramExits[i]=entrance,exit
         exit:SetFrameLevel(view.canvas:GetFrameLevel()+10)
         self:ApplyEntranceIcon(entrance,"tramStop"); self:ApplyEntranceIcon(exit,"passage")
-        entrance:SetScript("OnClick",function() self:OpenPlace("tram") end)
+        entrance:RegisterForClicks("LeftButtonUp","RightButtonUp")
+        entrance:SetScript("OnClick",function(_,button)
+            if button=="RightButton" then
+                if IsControlKeyDown() then
+                    local x,y=self:GetTramEntrancePosition(i,stop.mapID)
+                    self:SetMarkerWaypoint(stop.mapID,x,y,self:T("TRANSIT_TRAM").." - "..self:T(stop.name))
+                end
+                return
+            end
+            self:OpenPlace("tram")
+        end)
         exit:SetScript("OnClick",function() self:GoToTramCity(stop.mapID) end)
         for _,button in ipairs({entrance,exit}) do
             local label=button==entrance and (self:T("TRANSIT_TRAM").." – "..self:T(stop.name)) or self:T(stop.name)
@@ -623,11 +690,37 @@ function Maps:InstallPlaces()
         pin:SetScript("OnEnter",function(button)
             GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
             GameTooltip:SetText(InstanceTooltip(door.id))
+            if door.choices then GameTooltip:AddLine(InstanceTooltip(door.choices[2]),1,1,1) end
             GameTooltip:Show()
         end)
         pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
-        pin:SetScript("OnClick",function()
-            if AtlasKey(door.id) then self:OpenPlace(door.id)
+        pin:RegisterForClicks("LeftButtonUp","RightButtonUp")
+        pin:SetScript("OnClick",function(_,button)
+            if button=="RightButton" then
+                if IsControlKeyDown() then
+                    local regions=self.terrainCatalog[PatchTools.isForever and "forever" or "era"].maps
+                    local x,y=DoorPosition(door,door.zone,regions)
+                    local title=self:T(names[door.id])
+                    if door.choices then title=title.." / "..self:T(names[door.choices[2]]) end
+                    self:SetMarkerWaypoint(door.zone,x,y,title)
+                end
+                return
+            end
+            if door.choices and (AtlasKey(door.id) or AtlasKey(door.choices[2])) then
+                self.raidChoices=door.choices
+                if not self.raidDropdown then
+                    self.raidDropdown=CreateFrame("Frame","PatchToolsMapsRaidDropdown",self.map,"UIDropDownMenuTemplate")
+                    UIDropDownMenu_Initialize(self.raidDropdown,function(_,level)
+                        for _,id in ipairs(self.raidChoices) do
+                            local item=UIDropDownMenu_CreateInfo()
+                            item.text,item.notCheckable,item.disabled=self:T(names[id]),true,not AtlasKey(id)
+                            item.func=function() self:OpenPlace(id) end
+                            UIDropDownMenu_AddButton(item,level)
+                        end
+                    end)
+                end
+                ToggleDropDownMenu(1,nil,self.raidDropdown,pin,0,0)
+            elseif AtlasKey(door.id) then self:OpenPlace(door.id)
             elseif self.map:GetMapID()~=door.zone and not InCombatLockdown() then self.map:SetMapID(door.zone) end
         end)
         pin:Hide()
@@ -635,7 +728,12 @@ function Maps:InstallPlaces()
     anchor:Hide()
     self.placeAnchor=anchor
     self:ApplyEntranceIcon(anchor,"dungeon")
-    anchor:SetScript("OnClick",function()
+    anchor:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    anchor:SetScript("OnClick",function(_,button)
+        if button=="RightButton" then
+            if IsControlKeyDown() then self:SetMarkerWaypoint(1455,.440,.519,self:T(names[3065])) end
+            return
+        end
         if AtlasKey(3065) then self:OpenPlace(3065)
         elseif self.map:GetMapID()~=1455 and not InCombatLockdown() then self.map:SetMapID(1455) end
     end)

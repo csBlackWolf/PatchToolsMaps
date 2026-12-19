@@ -738,6 +738,20 @@ do
     assert(ratio==2.5)
     map:Hide(); scroll.currentScale=1; map:Show()
     assert(scroll.currentScale==2.5)
+    do
+        local original=map.GetMapID
+        scroll.scripts.OnMouseDown(scroll,"RightButton")
+        map.GetMapID=function() return 1415 end
+        Maps.windowDB.zoomByMap[1415]=2
+        map:OnMapChanged()
+        scroll.scripts.OnMouseUp(scroll,"RightButton")
+        assert(scroll.currentScale==1 and scroll.panX==.5 and scroll.panY==.5)
+        assert(Maps.windowDB.zoomByMap[1415]==2)
+        map:OnMapChanged()
+        assert(scroll.currentScale==2)
+        Maps.windowDB.zoomByMap[1415]=nil
+        map.GetMapID=original
+    end
     combat=true
     map:Hide(); scroll.currentScale=1; map:Show()
     assert(scroll.currentScale==1 and Maps.windowDB.zoomByMap[map:GetMapID()]==ratio)
@@ -2286,17 +2300,17 @@ do
         for _,scale in ipairs({.65,4.7,1.3}) do
             scroll.currentScale=scale
             map:OnCanvasScaleChanged()
-            assert(math.abs(pin:GetWidth()*scale-32)<.00001)
+            assert(math.abs(pin:GetWidth()*scale-36)<.00001)
             assert(math.abs(station:GetWidth()*scale-32)<.00001)
             assert(pin.points[1]==point,'scale changes must not reproject the entrance')
         end
         scroll.currentScale=2
         Maps.placesDriver.scripts.OnUpdate(nil,.001)
-        assert(pin:GetWidth()==16 and station:GetWidth()==16)
+        assert(pin:GetWidth()==18 and station:GetWidth()==16)
         map:Hide()
         assert(not pin:IsShown() and not station:IsShown())
         map:Show()
-        assert(pin:IsShown() and math.abs(pin:GetWidth()*scroll:GetCanvasScale()-32)<.00001)
+        assert(pin:IsShown() and math.abs(pin:GetWidth()*scroll:GetCanvasScale()-36)<.00001)
         scroll.currentScale=0
         Maps:UpdatePlaceAnchor()
         assert(not pin:IsShown() and not station:IsShown())
@@ -2361,6 +2375,64 @@ do
     assert(Maps:OpenPlace('tram'),'place maps can be opened remotely from another zone')
     map:Hide(); assert(not view:IsShown())
     map:Show()
+    do
+        local getRect=C_Map.GetMapRectOnMap
+        C_Map.GetMapRectOnMap=function() return 0,0,0,0 end
+        for parent,ids in pairs({[1415]={34,36,90,309,409,533,33,70,109,289,329},
+                [1414]={43,389,249,509,48,47,129,209,349}}) do
+            map.GetMapID=function() return parent end
+            Maps:UpdatePlaceAnchor()
+            for _,id in ipairs(ids) do
+                local pin=Maps.dungeonPins[id]
+                assert(pin:IsShown(),"missing continent pin "..id)
+                assert(math.abs(pin:GetWidth()*scroll:GetCanvasScale()-24)<.00001)
+            end
+        end
+        map.GetMapID=function() return 1415 end
+        Maps:UpdatePlaceAnchor()
+        local dm=Maps.dungeonPins[36]
+        local point=dm.points[1]
+        assert(math.abs(point[4]/layer.layerWidth-.411)<.002 and math.abs(-point[5]/layer.layerHeight-.790)<.002)
+        local oldControl,oldTom,oldPoint,oldSuper=IsControlKeyDown,TomTom,UiMapPoint,C_SuperTrack
+        local oldSet,oldCan=C_Map.SetUserWaypoint,C_Map.CanSetUserWaypointOnMap
+        local target,tracked
+        IsControlKeyDown=function() return true end
+        TomTom={AddWaypoint=function(_,zone,x,y) return {zone,x,y} end,
+            SetCrazyArrow=function(_,uid) target=uid end}
+        dm.scripts.OnClick(dm,"RightButton")
+        assert(target[1]==1436 and target[2]==.426 and target[3]==.718 and not view:IsShown())
+        Maps.tramEntrances[1].scripts.OnClick(nil,"RightButton")
+        assert(target[1]==1453 and not view:IsShown())
+        TomTom=nil
+        UiMapPoint={CreateFromCoordinates=function(...) return {...} end}
+        C_Map.CanSetUserWaypointOnMap=function(zone) return zone==1436 end
+        C_Map.SetUserWaypoint=function(point) target=point end
+        C_SuperTrack={SetSuperTrackedUserWaypoint=function(v) tracked=v end}
+        dm.scripts.OnClick(dm,"RightButton")
+        assert(target[1]==1436 and target[2]==.426 and tracked)
+        target=nil
+        Maps.dungeonPins[409].scripts.OnClick(nil,"RightButton")
+        assert(not target)
+        C_Map.SetUserWaypoint=nil
+        dm.scripts.OnClick(dm,"RightButton")
+        assert(not target and not view:IsShown())
+        IsControlKeyDown,TomTom,UiMapPoint,C_SuperTrack=oldControl,oldTom,oldPoint,oldSuper
+        C_Map.SetUserWaypoint,C_Map.CanSetUserWaypointOnMap=oldSet,oldCan
+        for _,pair in ipairs({{409,469,"BlackwingLair"},{509,531,"TheTempleofAhnQiraj"}}) do
+            local pin=Maps.dungeonPins[pair[1]]
+            local key="CL_"..pair[3]
+            AtlasMaps[key]={Module="Atlas_ClassicWoW"}
+            assert(pin.entranceKind=="raid")
+            pin.scripts.OnClick(pin,"LeftButton")
+            local items=OpenDropdown(Maps.raidDropdown)
+            assert(#items==2 and not items[2].disabled)
+            items[2].func()
+            assert(view:IsShown() and view.placeID==pair[2])
+            Maps:ClosePlace()
+            AtlasMaps[key]=nil
+        end
+        C_Map.GetMapRectOnMap=getRect
+    end
     local getRect=C_Map.GetMapRectOnMap
     C_Map.GetMapRectOnMap=function(city,parent)
         if city==1455 and (parent==1426 or parent==1415) then return .1,.3,.2,.6 end
@@ -2377,7 +2449,7 @@ do
     end
     local canvasScale=scroll:GetCanvasScale()
     if type(canvasScale)~='number' or canvasScale<=0 then canvasScale=1 end
-    if not era then assert(math.abs(Maps.placeAnchor:GetWidth()*canvasScale-16)<.00001,'continent overview has a smaller marker') end
+    if not era then assert(math.abs(Maps.placeAnchor:GetWidth()*canvasScale-24)<.00001,'continent overview has a smaller marker') end
     map.GetMapID=function() return 947 end
     Maps:UpdatePlaceAnchor(); assert(Maps.placeAnchor:IsShown()==not era,'world dungeon overview is Forever-only')
     if not era then
@@ -2401,7 +2473,7 @@ do
     Maps:UpdatePlaceAnchor(); assert(Maps.placeAnchor:IsShown()==not era,'Dun Morogh falls back to verified world bounds for a sibling city')
     local x,y=Maps:GetPlaceAnchorPosition(1426)
     assert(x>.55 and x<.65 and y>.25 and y<.35,'the fallback places the entrance in Ironforge in northeastern Dun Morogh')
-    assert(era or math.abs(Maps.placeAnchor:GetWidth()*canvasScale-32)<.00001,'zone maps retain the more readable marker size')
+    assert(era or math.abs(Maps.placeAnchor:GetWidth()*canvasScale-36)<.00001,'zone maps retain the more readable marker size')
     C_Map.GetMapRectOnMap=getRect
     local marker=Widget()
     for _,kind in ipairs({'passage','dungeon','raid','dungeonApproach','raidApproach'}) do

@@ -70,16 +70,26 @@ function Maps:Attach()
         if type(self.map[method])=="function" then hooksecurefunc(self.map,method,Reveal) end
     end
     if type(self.map.OnMapChanged)=="function" then
+        self.zoomMapID=self.map:GetMapID()
         hooksecurefunc(self.map,"OnMapChanged",function()
             local destination=self.map:GetMapID()
-            local fit=(self.followFitDestination and self.followFitDestination==destination)
+            local changed=self.zoomMapID~=destination or self.followFitDestination==destination
                 or (self.rightClickOrigin and self.rightClickOrigin~=destination)
+            self.zoomMapID=destination
+            if changed then
+                self.zoomRestoreTicket=nil
+                self.fitMapID=destination
+            end
             local ticket={}
             self.mapChangeTicket=ticket
             C_Timer.After(0,function()
                 if self.mapChangeTicket~=ticket or self.map:GetMapID()~=destination then return end
                 if self.customFrame and self:UseCustomFrame() and self.map:IsShown() then self:Refresh() end
-                self:QueueRememberedZoom(fit)
+                self.mapChangeTicket=nil
+                if self.fitMapID==destination then
+                    self.fitMapID=nil
+                    self:QueueRememberedZoom(true)
+                end
             end)
         end)
     end
@@ -109,7 +119,7 @@ function Maps:Initialize()
     end
     self.windowDB=PatchToolsMapsCharacterDB
     if type(self.windowDB.scale)~="number" then self.windowDB.scale=1 end
-    for key,value in pairs({mapTrace=true,movable=true,resizable=true,extendedZoom=true,followPlayerZone=true,rememberZoom=true,centerOnZoom=false,followPlayer=false,mode="mist"}) do
+    for key,value in pairs({mapTrace=true,movable=true,resizable=true,extendedZoom=true,followPlayerZone=true,zoneCrossings=true,rememberZoom=true,centerOnZoom=false,followPlayer=false,mode="mist"}) do
         if type(self.db[key])~=type(value) then self.db[key]=value end
     end
     -- Earlier versions forced Forever to native chrome without offering a
@@ -139,7 +149,8 @@ function Maps:Initialize()
             if (message or ""):lower():match("^%s*report%s*$") then
                 self:OpenMapTrace()
             elseif (message or ""):lower():match("^%s*debug%s*$") then
-                if PT.OpenDebugReport then PT:OpenDebugReport()
+                if PT.OpenSuiteReport then PT:OpenSuiteReport()
+                elseif PT.OpenDebugReport then PT:OpenDebugReport()
                 else PT:Print(PT.locale=="deDE" and "Für den Diagnosebericht bitte PatchTools aktualisieren." or "Update PatchTools to use the diagnostic report.") end
             elseif (message or ""):lower():match("^%s*taint%s*$") then
                 self:ToggleScrollSecurity()
@@ -158,6 +169,7 @@ function Maps:Initialize()
                 PT:Print(self:T(InCombatLockdown and InCombatLockdown() and "RESET_PENDING" or "RESET_DONE"))
             else PT:OpenOptions(); PT:SelectOptionsPage("maps") end
         end
+        PT.reportMaps=self
         self:InstallMapTrace()
         self:InstallTransit()
         self:InstallTramTimer()

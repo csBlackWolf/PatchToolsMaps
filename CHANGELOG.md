@@ -1,3 +1,10 @@
+# PatchToolsMaps 0.4.0-alpha.1
+
+- Added detailed terrain, zoom memory, player follow, a quick menu and zone crossings.
+- Added transport stops, vehicles, synchronized timing estimates and waypoint support.
+- Added dungeon markers and optional Atlas maps with boss loot from All The Things.
+- Includes map diagnostics under build 0.4.0-terrain.43. Please test map transitions and combat behavior in Classic Era and Forever.
+
 # PatchToolsMaps 0.3.4 — 2026-11-13
 
 - Keep unexplored-area previews available after client patches using the last matching map data. Temporarily outdated previews no longer require a new release just to enable them again.

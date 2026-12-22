@@ -4,7 +4,7 @@ param(
     [switch]$Setup,
     [switch]$Status,
     [switch]$Diagnostics,
-    [ValidatePattern('^PTM-[0-9]{6,12}$')][string]$ReportId,
+    [ValidatePattern('^PTM?-[0-9]{6,12}$')][string]$ReportId,
     [ValidateRange(1,30)][int]$Days=30,
     [ValidateRange(1,500)][int]$Limit=50
 )
@@ -45,7 +45,7 @@ if ($Diagnostics -or $ReportId) {
 $values=@(("-{0} days" -f ($Days-1)), $Limit)
 if ($ReportId) {
     $sql=$sql.Replace(' ORDER BY id DESC',' AND id=? ORDER BY id DESC')
-    $values=@($values[0],[long]$ReportId.Substring(4),1)
+    $values=@($values[0],[long]$ReportId.Split('-')[1],1)
 }
 $body=@{
     sql=$sql
@@ -69,7 +69,7 @@ if ($Setup) {
 }
 if (!$response.result[0].results.Count) { Write-Host 'No reports for this period.' }
 if ($Diagnostics -or $ReportId) {
-    $response.result[0].results | Select-Object id,@{Name="reportId";Expression={ "PTM-{0:D6}" -f [long]$_.id }},datum,spiel,version,build,fehler,@{Name='diagnose';Expression={ $_.details | ConvertFrom-Json }}
+    $response.result[0].results | Select-Object id,@{Name="reportId";Expression={ if (($_.details | ConvertFrom-Json).schema -eq "PT3") { "PT-{0:D6}" -f [long]$_.id } else { "PTM-{0:D6}" -f [long]$_.id } }},datum,spiel,version,build,fehler,@{Name='diagnose';Expression={ $_.details | ConvertFrom-Json }} | Where-Object { !$ReportId -or $_.reportId -eq $ReportId }
 } else {
     $response.result[0].results | Select-Object datum,spiel,version,build,fehler,anzahl
 }

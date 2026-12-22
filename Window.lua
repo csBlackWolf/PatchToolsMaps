@@ -345,11 +345,12 @@ function Maps:InstallWindow(map)
     grip:SetScript("OnMouseUp",function() self:FinishResize() end)
     map:HookScript("OnHide",function() self.zoomRestoreTicket=nil; Stop(); self:FinishResize(); self:ClearExtraZoom() end)
     map:HookScript("OnShow",function()
+        local opened=map:GetMapID()
         C_Timer.After(0,function()
             if map:IsShown() then
                 self:Refresh()
                 if self.foreverFrame then self:QueueForeverViewportRefresh() end
-                self:QueueRememberedZoom()
+                if opened==map:GetMapID() and not self.mapChangeTicket and not self.zoomRestoreTicket then self:QueueRememberedZoom() end
             end
         end)
     end)

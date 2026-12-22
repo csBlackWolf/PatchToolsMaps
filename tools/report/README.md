@@ -1,4 +1,6 @@
-# PatchToolsMaps private reports
+# PatchTools private reports
+
+PT3 accepts a core snapshot with optional Bags and Maps sections. The form and Worker share a field allowlist. Keep it aligned with SuiteReport.lua. Use Get-Reports.ps1 -ReportId PT-000123 for suite reports. Legacy PTM1 and PTM2 submissions keep PTM- IDs.
 
 https://reports.taskwolf.de/ runs on the patchtools-reports Cloudflare Worker.
 The same-named D1 database is bound as DB. TURNSTILE_SECRET is an encrypted

@@ -1,4 +1,4 @@
-// Shared with the form. Accept only the fixed fields produced by MapTrace.lua.
+// Shared with the form. Accept only the fixed fields produced by SuiteReport.lua and MapTrace.lua.
 const files = new Set("Actions AtlasPanel CombatPins Core DeferredPinInput EntranceIcons Forever Frame Locales MapTrace Nova Opacity Options OverlayData Places Reveal Terrain TerrainGeometry TramRecorder TramTimer Transit TransitComm TransitMapUtils TransitPins Window ZoneFollow Zoom".split(" "));
 const faults = new Set(["AuraMawBuffs","AuraEditMode","AuraSecret","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN"]);
 export function parse(code) {
@@ -6,7 +6,7 @@ export function parse(code) {
   const fields=code.split("|");
   const [schema,client,version,build,fault]=fields;
   if (fields.length!==5 || schema!=="PTM1" || !/^[EF]$/.test(client)
-      || !/^0\.4\.0-terrain\.(41|42)$/.test(version) || !/^[1-9]\d{4,5}$/.test(build)) return;
+      || !/^0\.4\.0-terrain\.(4[1-9]|[5-9]\d|\d{3,5})$/.test(version) || !/^[1-9]\d{4,5}$/.test(build)) return;
   if (!faults.has(fault) && !(files.has(fault.split(":")[0]) && /^[A-Za-z]+:[1-9]\d{0,5}$/.test(fault))) return;
   return [client,version,Number(build),fault];
 }
@@ -62,6 +62,44 @@ export function diagnostics(text) {
   return {issue,data};
 }
 
+const release=/^(?:unknown|v?\d{1,3}\.\d{1,3}\.\d{1,3}(?:-(?:local\.diagnostics|alpha|beta|rc|terrain)\.\d{1,5})?)$/;
+const flags=new Set("suiteTrace combat collector Vendor Loot LootConfirmations DeleteConfirmation Minimap Quests Tooltips ActionBars Phasing autoSell autoRepair extendedZoom ghostColor cooldownNumbers autoLoot fastLoot simpleDelete autoQuestAccept autoQuestTurnIn modernActionBar tooltipIDs tooltipPrices replaceBags replaceBank autoSortOnOpen pawnUpgrades nativeFallback bankOpen sorting mapUnavailable".split(" "));
+const counter=/^(?:Activity\.(?:VendorOpen|Repair|LootSweep|QuestEvent|BagsRefresh|BankRefresh|SortStart|SortComplete|SortInterrupted|MinimapUpdate|PhaseAlert|BarsApply|TooltipItem|RollPrompt|DeletePrompt)|PT\.(?:MoreErrors|Taint|(?:Client|Core|DiagnosticErrors|Diagnostics|SuiteReport|Extensions|ItemRules|Vendor|Tooltips|Loot|LootConfirmations|DeleteConfirmation|Minimap|Phasing|Quests|ActionBars|OptionsWindow|Options|Locales):\d{1,6})|Bags\.(?:Taint|(?:Core|Bank|Model|Options|Pawn|Window):\d{1,6})|(?:PT|Maps|Bags)\.ADDON_ACTION_(?:BLOCKED|FORBIDDEN)\.(?:UseContainerItem|PickupContainerItem|SplitContainerItem|UseAction|CastSpellByID|PickupAction|PlaceAction|AcceptQuest|CompleteQuest|GetQuestReward|SellCursorItem|RepairAllItems|RollOnLoot|ConfirmLootRoll|LootSlot|DeleteCursorItem|SetCVar|Other)\.(?:combat|outside))$/;
+export function suite(text){
+  if(typeof text!=="string" || text.length>30000 || /[^\x20-\x7e\n]/.test(text)) return;
+  const at=text.indexOf("\nPatchToolsMaps ");
+  const [header,...lines]=(at<0?text:text.slice(0,at)).split("\n");
+  const h=/^PT3\|([FE])\|([^|]+)\|([1-9]\d{4,5})$/.exec(header);
+  if(!h || !release.test(h[2])) return;
+  const data={schema:"PT3",flags:{},security:{},counts:{}};
+  const issue=[h[1],h[2],Number(h[3]),null];
+  for(const line of lines){
+    const [key,value,...extra]=line.split("=");
+    if(extra.length) return;
+    if(key.startsWith("Flag ") && flags.has(key.slice(5)) && (value==="0"||value==="1")){
+      if(key.slice(5) in data.flags) return;
+      data.flags[key.slice(5)]=value==="1";
+    }else if(/^Security (ContainerClick|Use|Pickup|UseAction|Loot|Repair|Quest|Tracker|EditMode)$/.test(key) && /^(secure|PT|Maps|Bags|other)$/.test(value)){
+      if(key.slice(9) in data.security) return;
+      data.security[key.slice(9)]=value;
+    }else if(key.startsWith("Count ") && counter.test(key.slice(6)) && /^[1-9]\d{0,7}$/.test(value)){
+      if(key.slice(6) in data.counts) return;
+      data.counts[key.slice(6)]=Number(value);
+      if(!key.startsWith("Count Activity.")) issue[3]??=key.slice(6);
+    }else if(line.startsWith("Bags ") && !data.bagsVersion && release.test(line.slice(5))){
+      data.bagsVersion=line.slice(5);
+    }else return;
+  }
+  if(!("suiteTrace" in data.flags) || !("combat" in data.flags)) return;
+  if(at>=0){
+    const m=diagnostics(text.slice(at+1));
+    if(!m || m.issue[0]!==issue[0] || m.issue[2]!==issue[2]) return;
+    data.maps=m.data;
+    data.mapVersion=m.issue[1];
+    if(m.issue[3]) issue[3]??="Maps."+m.issue[3];
+  }
+  return {issue,data};
+}
 const host="reports.taskwolf.de";
 export const schema="CREATE TABLE IF NOT EXISTS reports(day INTEGER,client TEXT,version TEXT,build INTEGER,fault TEXT,hits INTEGER,PRIMARY KEY(day,client,version,build,fault))";
 export const insert="INSERT INTO reports SELECT ?,?,?,?,?,1 WHERE (SELECT COUNT(*) FROM reports WHERE day=?)<500 ON CONFLICT(day,client,version,build,fault) DO UPDATE SET hits=min(9999,hits+1)";
@@ -89,7 +127,7 @@ export default {
       while(true) {
         const {done,value}=await reader.read();
         if (done) break;
-        if ((bytes+=value.length)>18300) { await reader.cancel(); return reply(413); }
+        if ((bytes+=value.length)>33000) { await reader.cancel(); return reply(413); }
         raw+=decoder.decode(value,{stream:true});
       }
       raw+=decoder.decode();
@@ -102,7 +140,7 @@ export default {
       }
       const at=raw.lastIndexOf("\n");
       const code=raw.slice(0,at),token=raw.slice(at+1);
-      const full=code.startsWith("PTM2\n") && diagnostics(code.slice(5));
+      const full=code.startsWith("PT3|")?suite(code):code.startsWith("PTM2\n") && diagnostics(code.slice(5));
       const issue=full?full.issue:parse(code);
       if (at<1 || !issue || !token || token.length>2048) return reply(400);
       const check=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{
@@ -129,7 +167,7 @@ export default {
       if(slot.meta.changes!==1) return reply(429);
       const id=slot.meta.last_row_id;
       if(!Number.isSafeInteger(id) || id<1) return reply(503);
-      return Response.json({reportId:"PTM-"+String(id).padStart(6,"0")},{status:201,headers:{"Cache-Control":"no-store"}});
+      return Response.json({reportId:(details.schema==="PT3"?"PT-":"PTM-")+String(id).padStart(6,"0")},{status:201,headers:{"Cache-Control":"no-store"}});
     } catch { return reply(503); }
   }
 };

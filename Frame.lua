@@ -227,10 +227,94 @@ function Maps:LayoutDeathlogControl(enabled)
     end
 end
 
+-- General questing range when the Classic client supplies no player levels.
+-- Use the main progression band rather than isolated high-level encounters.
+local zoneRanges={
+    [1411]={1,12}, [1412]={1,12}, [1413]={10,30},
+    [1416]={34,40}, [1417]={30,44}, [1418]={35,45}, [1419]={47,60},
+    [1420]={1,13}, [1421]={10,24}, [1422]={52,60}, [1423]={55,60},
+    [1424]={20,45}, [1425]={43,51}, [1426]={1,12}, [1427]={45,52},
+    [1428]={50,60}, [1429]={1,11}, [1430]={55,60}, [1431]={18,35},
+    [1432]={10,23}, [1433]={14,27}, [1434]={30,50}, [1435]={35,45},
+    [1436]={10,20}, [1437]={18,35}, [1438]={1,12}, [1439]={10,22},
+    [1440]={18,32}, [1441]={25,37}, [1442]={18,30}, [1443]={31,40},
+    [1444]={42,52}, [1445]={35,45}, [1446]={41,54}, [1447]={47,55},
+    [1448]={48,60}, [1449]={51,56}, [1450]={10,16}, [1451]={55,60}, [1452]={52,60},
+}
+local foreverRanges={
+    [1416]={34,41}, [1426]={1,13}, [1435]={34,45}, [1441]={25,38},
+    [1442]={18,32}, [1443]={31,45}, [1446]={40,54}, [1447]={47,60}, [1450]={10,20},
+    [2482]={55,60}, [2521]={1,13}, [2665]={1,13}, [2548]={36,47}, [2652]={38,45},
+}
+local levelText={}
+local function ZoneLevel(id)
+    if (issecretvalue and issecretvalue(id)) or not id then return end
+    if levelText[id]~=nil then return levelText[id] or nil end
+    local range=PatchTools.isForever and foreverRanges[id] or zoneRanges[id]
+    if not range and not (PatchTools.isForever and id==2524) then return end
+    local lo,hi=range and range[1],range and range[2]
+    if C_Map.GetMapLevels then
+        local ok,a,b=pcall(C_Map.GetMapLevels,id)
+        if ok and not (issecretvalue and (issecretvalue(a) or issecretvalue(b)))
+            and type(a)=="number" and type(b)=="number" and a>=1 and a<=b and b<=60
+            and not (a==1 and b==60) then lo,hi=a,b end
+    end
+    if not lo then levelText[id]=false; return end
+    local label=(LEVEL or Maps:T("ATLAS_LEVEL")).." "..lo..(lo==hi and "" or "–"..hi)
+    levelText[id]=label
+    return label
+end
+
+-- Keep the overlay independent of Blizzard's label provider and of map zoom.
+function Maps:UpdateZoneHover()
+    local overlay=self.zoneHover
+    local map,scroll=self.map,self.map.ScrollContainer
+    local id=map:GetMapID()
+    local text
+    if (id==1414 or id==1415) and C_Map.GetMapInfoAtPosition and scroll:IsMouseOver()
+        and not (self.placeView and self.placeView:IsShown()) then
+        local source=scroll.GetNormalizedCursorPosition and scroll or map
+        if source.GetNormalizedCursorPosition then
+            local x,y=source:GetNormalizedCursorPosition()
+            if not (issecretvalue and (issecretvalue(x) or issecretvalue(y)))
+                and x and y and x>=0 and x<=1 and y>=0 and y<=1 then
+                local info=C_Map.GetMapInfoAtPosition(id,x,y)
+                text=ZoneLevel(info and info.mapID)
+            end
+        end
+    end
+    if text~=overlay.current then
+        overlay.current=text
+        overlay.label:SetText(text or "")
+        overlay.label:SetShown(text~=nil)
+    end
+end
+
+local function InstallZoneHover(self,map)
+    local overlay=CreateFrame("Frame",nil,map)
+    self.zoneHover=overlay
+    overlay:SetAllPoints(map.ScrollContainer)
+    overlay:SetFrameLevel(map.ScrollContainer:GetFrameLevel()+20)
+    overlay:EnableMouse(false)
+    overlay.label=overlay:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+    overlay.label:SetPoint("TOP",0,-36)
+    if overlay.label.SetShadowOffset then overlay.label:SetShadowOffset(1,-1) end
+    overlay.label:Hide()
+    local elapsed=0
+    overlay:SetScript("OnHide",function() overlay.current=nil; overlay.label:Hide() end)
+    overlay:SetScript("OnUpdate",function(_,dt)
+        elapsed=elapsed+dt
+        if elapsed<.08 then return end
+        elapsed=0
+        self:UpdateZoneHover()
+    end)
+end
+
 function Maps:InstallCustomFrame(map)
     if not (PatchTools and (PatchTools.isClassicEra or PatchTools.isForever)) then return end
     local frame=CreateFrame("Frame",nil,map,"BackdropTemplate")
     self.customFrame=frame
+    InstallZoneHover(self,map)
     frame:Hide()
     frame:SetAllPoints(map)
     frame:SetFrameLevel(map:GetFrameLevel()+1)
@@ -270,6 +354,8 @@ function Maps:InstallCustomFrame(map)
     end)
     header:SetScript("OnLeave",function() GameTooltip:Hide() end)
     header:HookScript("OnDragStart",function() if self.opacityPopup then self.opacityPopup:Hide() end end)
+    frame.titleMeasure=header:CreateFontString(nil,"OVERLAY","GameFontNormal")
+    frame.titleMeasure:Hide()
     frame.title=header:CreateFontString(nil,"OVERLAY","GameFontNormal")
     frame.title:SetPoint("LEFT",0,0); frame.title:SetPoint("RIGHT",-4,0)
     frame.title:SetJustifyH("LEFT"); frame.title:SetText("PatchToolsMaps")
@@ -315,7 +401,17 @@ function Maps:UpdateFrameCoordinates()
     if not frame or not self:UseCustomFrame() then return end
     local mapID=self.map:GetMapID()
     local info=mapID and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
-    frame.title:SetText(info and info.name or WORLD_MAP or "PatchToolsMaps")
+    local name=info and info.name or WORLD_MAP or "PatchToolsMaps"
+    local level=not (self.placeView and self.placeView:IsShown()) and ZoneLevel(mapID)
+    if level then
+        local full=name.."  |cfffff0c0"..level.."|r"
+        if frame.measuredTitle~=full then
+            frame.titleMeasure:SetText(full)
+            frame.measuredTitle=full
+        end
+        if frame.titleMeasure:GetStringWidth()<=self.customHeader:GetWidth()-8 then name=full end
+    end
+    frame.title:SetText(name)
     local player,cursor="—","—"
     local playerMap=C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     local position=playerMap and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(playerMap,"player")

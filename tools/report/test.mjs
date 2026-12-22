@@ -17,9 +17,9 @@ async function submit(input){
  const res=await worker.fetch(new Request("https://reports.taskwolf.de/report",{method:"POST",headers:{Origin:"https://reports.taskwolf.de"},body:input+"\nmockToken"}),env);
  if(res.status===201){
   const {reportId}=await res.json();
-  assert.match(reportId,/^PTM-\d{6,}$/);
+  assert.match(reportId,/^PTM?-\d{6,}$/);
   assert(!receipts.has(reportId));receipts.add(reportId);
-  assert.equal(Number(reportId.slice(4)),db.prepare("SELECT MAX(id) AS id FROM diagnostics").get().id);
+  assert.equal(Number(reportId.split("-")[1]),db.prepare("SELECT MAX(id) AS id FROM diagnostics").get().id);
  }
  return res.status;
 }
@@ -43,7 +43,7 @@ const body=[
 const full="PTM2\n"+body;
 for(const bad of ["Player Alice","Check Friend n=1 failed=0","Tracker.Update=secure",
  "Lua Private:123 x1",code.replace("|F|","|E|"),"Check MUOld n=1 failed=2"])assert.equal(await submit(full+"\n"+bad),400);
-assert.equal(await submit("X".repeat(19000)),413);
+assert.equal(await submit("X".repeat(34000)),413);
 assert.equal(await submit(full),201);
 assert.equal(await submit(full+"\n"+code),201);
 const stored=JSON.parse(db.prepare("SELECT details FROM diagnostics").get().details);
@@ -71,25 +71,60 @@ import "./build.mjs";
 const bundle=readFileSync("bundle.txt","utf8");
 const mod=await import("data:text/javascript;base64,"+Buffer.from(bundle).toString("base64"));
 const page=await (await mod.default.fetch(new Request("https://reports.taskwolf.de/"),env)).text();
+const pt="PT3|F|0.9.0-local.diagnostics.1|70938\nFlag suiteTrace=1\nFlag combat=0\nBags 0.1.6\nSecurity Use=Bags\nCount Activity.Repair=1\nCount Bags.ADDON_ACTION_BLOCKED.UseContainerItem.combat=2";
+assert.equal(await submit(pt),201);
+assert.equal(db.prepare("SELECT fault FROM diagnostics ORDER BY id DESC LIMIT 1").get().fault,"Bags.ADDON_ACTION_BLOCKED.UseContainerItem.combat");
+assert.equal(await submit(pt+"\n"+body),201);
+for(const bad of ["Flag player=1","Flag combat=0","Count PT.Unknown:1=1","Bags Hello","Security UseAction=Name",body.replace("Forever","Era")])assert.equal(await submit(pt+"\n"+bad),400);
 const fields={};
 const ui={document:{getElementById:id=>fields[id]={},createElement:()=>({}),head:{append:()=>{}}}};
 runInNewContext(page.split("<script>")[1].split("</script>")[0],ui);
 fields.alias.value="";
-fields.input.value=body;
-fields.input.oninput();
-assert(fields.send.disabled);
-fields.input.value=body+"\n"+code;
+assert.doesNotMatch(page,/type="checkbox"|Tageslimit|30 Tagen|Wähle die vollständige/);
+for(const value of [pt,body,body+"\n"+code,code]){
+ fields.input.value=value;
+ fields.input.oninput();
+ assert.equal(fields.send.disabled,false);
+ assert.equal(fields.preview.textContent,value);
+ assert.equal(fields.preview.hidden,false);
+}
+fields.input.value="unrelated\n"+code;
 fields.input.oninput();
 assert.equal(fields.preview.textContent,code);
-fields.full.checked=true;
-fields.full.onchange();
-assert.equal(fields.preview.textContent,fields.input.value);
+fields.input.value="invalid";
+fields.input.oninput();
+assert(fields.send.disabled && fields.preview.hidden && !fields.preview.textContent);
+assert.equal(fields.status.className,"error");
+fields.input.value=body+"\n"+code;
+fields.alias.value="!";
+fields.alias.oninput();
+assert(fields.send.disabled && fields.preview.hidden);
+fields.alias.value="Patch";
+fields.alias.oninput();
+assert.equal(fields.preview.textContent,"Alias Patch\n"+fields.input.value);
+assert.equal(fields.status.className,"");
+assert(!fields.send.disabled);
 fields.send.onclick();
 assert(!fields.input.value && !fields.preview.textContent);
-console.log("PASS built portal, opt-in and preview clearing");
+console.log("PASS direct preview, single send action, optional alias and invalid input");
 
-ui.fetch=async()=>Response.json({reportId:"PTM-000123"},{status:201});
+ui.fetch=async(url,request)=>{
+ assert.equal(request.body,"Alias Patch\nPTM2\n"+body+"\n"+code+"\ndummy");
+ return Response.json({reportId:"PTM-000123"},{status:201});
+};
 await ui.submit("dummy");
 assert.equal(fields.number.textContent,"PTM-000123");
 assert.equal(fields.receipt.hidden,false);
 console.log("PASS receipt and optional alias");
+
+ui.challengeFailed();
+await ui.submit("duplicate");
+assert.equal(fields.status.className,"success");
+assert.match(fields.status.textContent,/privat eingegangen/);
+const failedFields={};
+const failedUI={document:{getElementById:id=>failedFields[id]={}}};
+runInNewContext(page.split("<script>")[1].split("</script>")[0],failedUI);
+failedUI.challengeFailed();
+assert.equal(failedFields.status.className,"error");
+assert.match(failedFields.status.textContent,/nicht bestätigt/);
+console.log("PASS late Turnstile expiration cannot overwrite a receipt");

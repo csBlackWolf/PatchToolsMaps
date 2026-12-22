@@ -29,6 +29,9 @@ try {
     if ($data.diagnose.checks.MUAccepted.n -ne 3 -or $data.details) { throw 'Diagnostic decode failed' }
     $single=& $reader -ReportId PTM-000009 -Days 7
     if ($single.reportId -ne 'PTM-000009') { throw 'Report lookup failed' }
+    $rows=@(@{id=9;details='{"schema":"PT3","flags":{"combat":false}}'})
+    $suite=& $reader -ReportId PT-000009 -Days 7
+    if ($suite.reportId -ne 'PT-000009' -or (& $reader -ReportId PTM-000009 -Days 7)) { throw 'Suite receipt mismatch' }
     'PASS: offline setup, encrypted credential reuse, empty response and report fields'
 } finally {
     $folder=Join-Path $env:LOCALAPPDATA 'PatchTools'

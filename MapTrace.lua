@@ -185,10 +185,12 @@ local function Snapshot(lines)
     return newest
 end
 
+-- Keep the deployed PTM1/PTM2 parser compatible with the public alpha.
+local reportVersion = "0.4.0-terrain.43"
 function Maps:MapReport(manual)
     if not self.db.mapTrace and not manual then return "" end
     local stats=self.db.mapTrace and Stats(self) or {}
-    local lines={"PatchToolsMaps "..self.version.." / "..(PatchTools.isForever and "Forever" or "Era")}
+    local lines={"PatchToolsMaps "..reportVersion.." / "..(PatchTools.isForever and "Forever" or "Era")}
     local _,build=GetBuildInfo()
     lines[#lines+1]="Build "..(tonumber(build) or 0).." / BugGrabber "..(BugGrabber and "yes" or "no")
     lines[#lines+1]="Recording="..tostring(self.db.mapTrace==true).." customFrame="..tostring(self.db.customFrame==true)
@@ -196,7 +198,7 @@ function Maps:MapReport(manual)
         local ids=self.sessionFaults or {}
         local recent=Snapshot(lines)
         if #ids>0 or recent then
-            local code=table.concat({"PTM1",PatchTools.isForever and "F" or "E",self.version,
+            local code=table.concat({"PTM1",PatchTools.isForever and "F" or "E",reportVersion,
                 tostring(tonumber(build) or 0),ids[#ids] or recent},"|")
             lines[#lines+1]=code
         end
@@ -278,6 +280,10 @@ function Maps:TraceLuaError(entry)
     if #stats.errors<10 then table.insert(stats.errors,{file=file,line=line,count=1}) end
 end
 
+local function PrintReportNotice(maps,key)
+    PatchTools:Print(maps:T(key).." |H"..link.."|h|cff44ff99["..maps:T("TRACE_LINK").."]|r|h")
+end
+
 function Maps:RemindMapTrace()
     if not DEFAULT_CHAT_FRAME or InCombatLockdown() then return end
     if not self.faultPending and not self.db.mapTrace then return end
@@ -286,8 +292,7 @@ function Maps:RemindMapTrace()
         if now<(self.nextFaultNotice or 0) then return end
         self.faultPending=nil
         self.nextFaultNotice=now+300
-        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100PatchToolsMaps|r "..self:T("TRACE_FAULT")..
-            " |H"..link.."|h|cff44ff99["..self:T("TRACE_LINK").."]|r|h")
+        PrintReportNotice(self,"TRACE_FAULT")
         return
     end
     local stats=Stats(self)
@@ -298,8 +303,7 @@ function Maps:RemindMapTrace()
         and (stats.checkCount or 0)<=(stats.reportedChecks or 0)
         and (stats.samples or 0)<=(stats.reportedSamples or 0) then return end
     self.db.nextTraceRequest=now+3600
-    DEFAULT_CHAT_FRAME:AddMessage("|cffffd100PatchToolsMaps|r "..self:T("TRACE_READY")..
-        " |H"..link.."|h|cff44ff99["..self:T("TRACE_LINK").."]|r|h")
+    PrintReportNotice(self,"TRACE_READY")
 end
 
 function Maps:InstallMapTrace()
@@ -391,7 +395,7 @@ function Maps:OpenMapTrace()
     f.done:SetShown(self.db.mapTrace==true)
     f.rounds,f.newTrips=stats.rounds or 0,{}
     f.faults,f.samples=stats.faults or 0,stats.samples or 0
-    local report=self:MapReport(true)
+    local report=self.db.mapTrace and PatchTools.BuildPortalReport and PatchTools:BuildPortalReport() or self:MapReport(true)
     f.close:ClearAllPoints()
     f.close:SetPoint("BOTTOM",self.db.mapTrace and 92 or 0,18)
     f.help:SetText(self:T("TRACE_PRIVATE"))

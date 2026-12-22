@@ -1,6 +1,6 @@
 # Terrain view prototype
 
-The current alpha for Classic Era and Forever is `0.4.0-terrain.42`.
+The current alpha for Classic Era and Forever is `0.4.0-alpha.1`.
 With PatchTools installed, open the world map and hover a transport stop.
 Ride a ship, zeppelin or tram through a route checkpoint, then compare the
 arrival estimate with a second client running the same alpha on the same realm
@@ -28,10 +28,12 @@ Cycle continent, level and group size independently. Level ranges overlap the
 selected bracket. The list includes registered Classic instance maps, excluding
 approach maps. The existing entrance shortcuts remain a subset of this list.
 Toggle Legend to give the diagram more space. Hover a row or map marker to
-highlight matching entries where Atlas supplies coordinates. With AtlasLoot
-Classic installed, click a boss outside combat to open matching loot. Ambiguous
-matches are skipped. Test the Hall of Thanes in Forever and the Stockade in
-both clients, including the case where Atlas or AtlasLoot is disabled.
+highlight matching entries where Atlas supplies coordinates. Click a mapped
+boss outside combat to view direct drops from All The Things in the sidebar.
+Click the URL to copy the version-specific Wowhead NPC link with Ctrl+C.
+Use tools/atlas_boss_ids.py with the Atlas_ClassicWoW/Data directory to refresh
+the numeric mapping after Atlas updates. Test the Hall of Thanes in Forever
+and the Stockade in both clients, including missing ATT data.
 
 Dungeon diagrams (.35) use registered Atlas maps only. Recommended for Era
 and Forever: [Atlas](https://www.curseforge.com/wow/addons/atlas) with
@@ -39,7 +41,7 @@ and Forever: [Atlas](https://www.curseforge.com/wow/addons/atlas) with
 The Hall of Thanes requires Forever data (module v1.53.04 or newer).
 Atlas (fork) project 1115649 uses bundled image paths. Its v3.16.3 Forever
 package loads Era data, so the Hall and Forever Ragefire are unavailable.
-AtlasLoot is independent. Dungeon entrances remain visible without diagrams.
+AtlasLoot is not required. Dungeon entrances remain visible without diagrams.
 The tram retains its own map. Only calibrated maps show live player positions.
 
 In .33 a gold anchor, windsock tower and clock station are fixed stops.

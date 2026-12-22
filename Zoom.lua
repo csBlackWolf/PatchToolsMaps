@@ -188,6 +188,29 @@ local function applyCenter(maps,scroll,scale,x,y)
     maps:CallMapFunction(scroll.InstantPanAndZoom,scroll,scale,x,y,true)
 end
 
+local function coordinate(v)
+    return not (issecretvalue and issecretvalue(v)) and type(v)=="number" and v>=0 and v<=1
+end
+
+-- Save the displayed center only once the wheel's target scale has settled.
+-- A native reset to fit while closing must not replace the last zoomed view.
+local function saveCenter(maps,scroll)
+    if not maps.db.rememberZoom or InCombatLockdown() or maps.zoomRestoreTicket
+        or (PatchTools.isForever and not maps.pinInputGuard)
+        or (maps.placeView and maps.placeView:IsShown()) then return end
+    local id=maps.map:GetMapID()
+    local saved=maps.windowDB.zoomByMap
+    local ratio=saved and saved[id]
+    local first=type(scroll.zoomLevels)=="table" and scroll.zoomLevels[1]
+    if not positiveScale(ratio) or ratio<=1 or not first or not positiveScale(first.scale) then return end
+    local scale=scroll:GetCanvasScale()
+    if not positiveScale(scale) or math.abs(scale/first.scale-ratio)>.0001 then return end
+    local x,y=scroll:GetNormalizedHorizontalScroll(),scroll:GetNormalizedVerticalScroll()
+    if coordinate(x) and coordinate(y) then
+        maps.windowDB.lastViewport={id=id,ratio=ratio,x=x,y=y}
+    end
+end
+
 function Maps:InstallPlayerPan(scroll)
     local downX,downY,elapsed
     local function CheckDrag()
@@ -209,9 +232,11 @@ function Maps:InstallPlayerPan(scroll)
             CheckDrag()
             downX,downY=nil,nil
             rememberCenter(self,scroll)
+            saveCenter(self,scroll)
         end
     end)
     self.map:HookScript("OnHide",function()
+        saveCenter(self,scroll)
         self.followPaused,self.followLastX=nil,nil
         downX,downY=nil,nil
     end)
@@ -254,6 +279,8 @@ function Maps:RememberZoom(scroll)
     local saved=self.windowDB.zoomByMap
     if type(saved)~="table" then saved={}; self.windowDB.zoomByMap=saved end
     saved[id]=scale/first.scale
+    self.windowDB.lastViewport=nil
+    saveCenter(self,scroll)
 end
 
 function Maps:QueueRememberedZoom(fit)
@@ -286,11 +313,22 @@ function Maps:QueueRememberedZoom(fit)
         local maximum=scroll:GetScaleForMaxZoom()
         if not positiveScale(maximum) then return end
         local target=math.max(first.scale,math.min(first.scale*ratio,maximum*(self.db.extendedZoom and 4 or 1)))
-        if math.abs(target-scroll:GetCanvasScale())<.000001 then return end
-        local x,y=scroll:GetNormalizedHorizontalScroll(),scroll:GetNormalizedVerticalScroll()
-        local px,py
-        if self.db.centerOnZoom or self.db.followPlayer then px,py=self:PlayerZoomPosition(scroll) end
-        self:CallMapFunction(scroll.InstantPanAndZoom,scroll,target,px or x or .5,py or y or .5,px~=nil)
+        local view=self.windowDB.lastViewport
+        local x,y
+        if type(view)=="table" and view.id==id and view.ratio==ratio and coordinate(view.x) and coordinate(view.y) then
+            x,y=view.x,view.y
+        end
+        local sameScale=math.abs(target-scroll:GetCanvasScale())<.000001
+        if self.db.followPlayer or (self.db.centerOnZoom and not x) then
+            local px,py=self:PlayerZoomPosition(scroll)
+            if px and sameScale and self.db.followPlayer then return end -- follow driver handles pan
+            if px then x,y=px,py end
+        end
+        local cx,cy=scroll:GetNormalizedHorizontalScroll(),scroll:GetNormalizedVerticalScroll()
+        if not coordinate(cx) or not coordinate(cy) then cx,cy=.5,.5 end
+        if sameScale and
+            (not x or (math.abs(cx-x)<.00001 and math.abs(cy-y)<.00001)) then return end
+        applyCenter(self,scroll,target,x or cx,y or cy)
         if self.db.mapTrace then self:CheckMap("ZoomRestore",math.abs(scroll:GetCanvasScale()-target)<.0001) end
         self.extraZoomScale=self.db.extendedZoom and target>first.scale and target or nil
         rememberCenter(self,scroll)
@@ -310,7 +348,7 @@ function Maps:InstallZoom(scroll)
     scroll:HookScript("OnMouseDown",function(_,button)
         self.rightClickOrigin=button=="RightButton" and self.map:GetMapID() or nil
     end)
-    self.map:HookScript("OnHide",function() self.rightClickOrigin=nil; self.mapChangeTicket=nil end)
+    self.map:HookScript("OnHide",function() self.rightClickOrigin=nil; self.mapChangeTicket=nil; self.fitMapID=nil end)
     scroll:HookScript("OnMouseUp",function(_,button)
         if button=="RightButton" then
             self:ClearExtraZoom()
@@ -322,7 +360,7 @@ function Maps:InstallZoom(scroll)
     -- XML already holds the original method as its event handler. Hook the
     -- actual script so hardware wheel events reach us on every map type.
     scroll:HookScript("OnMouseWheel", function(_, delta)
-        self.mapChangeTicket=nil
+        self.mapChangeTicket=nil; self.fitMapID=nil
         self:CaptureScrollSecurity("wheel entry")
         local diagnostic=self.zoomDiagnostics
         diagnostic.calls=diagnostic.calls+1

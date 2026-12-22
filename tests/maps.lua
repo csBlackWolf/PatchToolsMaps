@@ -120,6 +120,7 @@ local function Widget(parent)
         self.value=value
         if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self,value) end
     end
+    function methods:GetStringWidth() return #(self.text or "")*7 end
     function methods:GetText() return self.text end
     function methods:Disable() self.enabled=false end
     function methods:SetChecked(s) self.checked=s end
@@ -769,6 +770,19 @@ do
     end
     local ratio=Maps.windowDB.zoomByMap[map:GetMapID()]
     assert(ratio==2.5)
+    do
+        local h,v=scroll.GetNormalizedHorizontalScroll,scroll.GetNormalizedVerticalScroll
+        scroll.GetNormalizedHorizontalScroll=function(s) return s.panX end
+        scroll.GetNormalizedVerticalScroll=function(s) return s.panY end
+        for _,scale in ipairs({1,2.5}) do
+            scroll.panX,scroll.panY=.249,.663
+            map:Hide()
+            scroll.currentScale,scroll.panX,scroll.panY=scale,.5,.5
+            map:Show()
+            assert(scroll.currentScale==2.5 and scroll.panX==.249 and scroll.panY==.663)
+        end
+        scroll.GetNormalizedHorizontalScroll,scroll.GetNormalizedVerticalScroll=h,v
+    end
     map:Hide(); scroll.currentScale=1; map:Show()
     assert(scroll.currentScale==2.5)
     do
@@ -781,7 +795,12 @@ do
         assert(scroll.currentScale==1 and scroll.panX==.5 and scroll.panY==.5)
         assert(Maps.windowDB.zoomByMap[1415]==2)
         map:OnMapChanged()
+        assert(scroll.currentScale==1)
+        map:Hide(); map:Show()
         assert(scroll.currentScale==2)
+        map.GetMapID=original
+        map:OnMapChanged()
+        assert(scroll.currentScale==1)
         local set,best,pending,follow=map.SetMapID,C_Map.GetBestMapForUnit,Maps.zoneFollowPending,Maps.db.followPlayerZone
         Maps.db.followPlayerZone=true
         map.GetMapID=original
@@ -1221,6 +1240,47 @@ if era then
         'replacement library relayout must preserve all docked buttons on first combat opening')
     combat=false
     Maps:UpdateFrameCoordinates(); assert(Maps.customFrame.coordinates:GetText():find('42.0, 61.0',1,true))
+    do
+        local getID,oldMouse,oldCursor=map.GetMapID,scroll.IsMouseOver,scroll.GetNormalizedCursorPosition
+        local oldInfo,oldLevels=C_Map.GetMapInfoAtPosition,C_Map.GetMapLevels
+        local target,zone,inside,calls=1415,1436,true,0
+        map.GetMapID=function() return target end
+        scroll.IsMouseOver=function() return inside end
+        scroll.GetNormalizedCursorPosition=function() return .4,.7 end
+        C_Map.GetMapInfoAtPosition=function(id,x,y)
+            assert(id==target and x==.4 and y==.7)
+            if zone then return {mapID=zone} end
+        end
+        C_Map.GetMapLevels=function(id)
+            calls=calls+1
+            if id==1436 then return 11,21 end
+            return 0,0
+        end
+        local function Hover()
+            Maps:UpdateZoneHover()
+            local label=Maps.zoneHover.label
+            return label:IsShown() and label:GetText() or ""
+        end
+        assert(Hover():find("11–21",1,true) and Hover():find("11–21",1,true) and calls==1)
+        inside=false; assert(Hover()=="")
+        inside=true; zone=1453; assert(Hover()=="")
+        zone=nil; assert(Hover()=="")
+        target=1414; zone=1412; assert(Hover():find("1–12",1,true))
+        zone=2665; assert((Hover()~="")==not era)
+        zone=1426; assert(Hover():find(era and "1–12" or "1–13",1,true))
+        target=1436; assert(Hover()=="")
+        local width=Maps.customHeader.width
+        Maps.customHeader.width=500
+        Maps:UpdateFrameCoordinates()
+        assert(Maps.customFrame.title:GetText():find("11–21",1,true))
+        Maps.customHeader.width=30
+        Maps:UpdateFrameCoordinates()
+        assert(Maps.customFrame.title:GetText()==C_Map.GetMapInfo(target).name)
+        Maps.customHeader.width=width
+        map.GetMapID,scroll.IsMouseOver,scroll.GetNormalizedCursorPosition=getID,oldMouse,oldCursor
+        C_Map.GetMapInfoAtPosition,C_Map.GetMapLevels=oldInfo,oldLevels
+        Maps:UpdateFrameCoordinates()
+    end
     local protected=Widget(map); protected.protected=true
     assert(not Maps:RegisterFrameWidget('protected',protected,'buttons'))
     assert(not Maps:RegisterFrameWidget('invalid',questie,'invalid'))
@@ -2162,8 +2222,8 @@ do
     ToggleDropDownMenu=function() end
     Maps.mapActions["PatchToolsMaps.quick"].options.onClick()
     local quick=OpenDropdown(Maps.placesDropdown)
-    assert(#quick==8 and quick[8].text==Maps:T("TRACE_EXPORT"))
-    quick[8].func()
+    assert(#quick==9 and quick[9].text==Maps:T("TRACE_EXPORT"))
+    quick[9].func()
     assert(Maps.traceWindow.url:GetText()=="https://reports.taskwolf.de/")
     assert(Maps.traceWindow:IsShown() and Maps.traceWindow.done:IsShown() and Maps.db.mapStats)
     Maps.traceWindow:Hide()
@@ -2187,14 +2247,14 @@ do
         assert(Maps:GetPlayerPlaceID()==3065)
         Maps:ClosePlace()
     end
-    local savedAtlas,savedLoot,savedAdd=Atlas,AtlasLoot,GameTooltip.AddLine
+    local savedAtlas,savedATT,savedAdd=Atlas,AllTheThings,GameTooltip.AddLine
     GameTooltip.AddLine=function() end
-    local sel={}
-    local function picker(k) return {SetSelected=function(_,id) sel[k]=id end} end
-    local loot={TheHallOfThanes={items={{name="Magmatus"},{name="Plunder"}}},
-        TheStockade={items={{name="Kam Deepfury"}}}}
-    AtlasLoot={GUI={frame={Show=function() end,Raise=function() end,moduleSelect=picker(1),subCatSelect=picker(2),boss=picker(3)}},
-        Loader={LoadModule=function(_,m,fn) fn(m) end},ItemDB={Get=function() return loot end}}
+    local searched
+    AllTheThings={SearchForField=function(field,id)
+        assert(field=="npcID")
+        searched=id
+        return {{npcID=id,questID=9,g={{itemID=12}}},{npcID=id,g={{itemID=2280},{itemID=2280},{itemID=3640},{itemID=42,cost={}}}}}
+    end}
     if not era then
         AtlasMaps.CF_HallofThanes[1]={" 2) Test localized boss",3494}
         AtlasMaps.CF_HallofThanes[2]={" 1') Test NPC",10002}
@@ -2213,7 +2273,7 @@ do
         local _,_,_,ax,ay=view.atlasPins[4]:GetPoint(1)
         assert(bx==px and ax==px and by==-389.5*668/512 and ay==-485.5*668/512)
         view.atlasPins[1].scripts.OnClick()
-        assert(sel[2]=="TheHallOfThanes" and sel[3]==2)
+        assert(searched==261311 and view.bossLoot:IsShown())
         AtlasMaps.CF_Gnomeregan={Module="Atlas_ClassicWoW",{" 1) Test",10003}}
         AtlasMaps_NPC_DB.CF_Gnomeregan={{"1",10003,491,221}}
         assert(Maps:OpenPlace(90))
@@ -2242,12 +2302,65 @@ do
     view.atlasPins[1].scripts.OnLeave()
     view.legendButton.scripts.OnClick(); assert(not view.legend:IsShown())
     view.legendButton.scripts.OnClick(); assert(view.legend:IsShown())
-    sel={}
-    combat=true; view.atlasPins[2].scripts.OnClick(); assert(not sel[1]); combat=false
+    searched=nil
+    combat=true; view.atlasPins[2].scripts.OnClick(); assert(not searched); combat=false
     view.legend.rows[1].scripts.OnClick()
-    assert(sel[1]=="AtlasLootClassic_DungeonsAndRaids" and sel[2]=="TheStockade" and sel[3]==1)
-    loot.TheStockade.items[2]={name="Kam Deepfury"}
-    sel={}; view.atlasPins[1].scripts.OnClick(); assert(not sel[1])
+    do
+        local panel=view.bossLoot
+        assert(searched==1666 and panel:IsShown() and #panel.rows==2)
+        assert(panel.rows[1].item==2280 and panel.rows[2].item==3640)
+        assert(panel.link=="https://www.wowhead.com/"..(era and "classic" or "forever").."/npc=1666")
+        do
+            local old={C_Item,GetItemInfo,SetItemRef,IsShiftKeyDown,ChatFrameUtil,ChatEdit_GetActiveWindow,ChatFrame_OpenChat}
+            local link="|cff0070dd|Hitem:2280:0:0:0|h[Kam]|h|r"
+            local shift,box,opened,tooltip,requested
+            local function item(id) if id==2280 then return "Kam",link end end
+            local function active() return box end
+            local function open(text) opened=text end
+            IsShiftKeyDown=function() return shift end
+            SetItemRef=function(...) tooltip={...} end
+            if era then
+                C_Item,ChatFrameUtil=nil,nil
+                GetItemInfo,ChatEdit_GetActiveWindow,ChatFrame_OpenChat=item,active,open
+            else
+                C_Item={GetItemInfo=item,RequestLoadItemDataByID=function(id) requested=id end}
+                ChatFrameUtil={GetActiveWindow=active,OpenChat=open}
+            end
+            local click=panel.rows[1].scripts.OnClick
+            click(panel.rows[1],"LeftButton")
+            assert(tooltip[1]=="item:2280:0:0:0" and tooltip[2]==link and tooltip[3]=="LeftButton")
+            tooltip=nil; shift=true
+            click(panel.rows[1],"LeftButton"); assert(opened==link and not tooltip)
+            opened=nil
+            box={text="draft ",Insert=function(self,s) self.text=self.text..s end,SetFocus=function(self) self.focus=true end}
+            click(panel.rows[1],"LeftButton")
+            assert(box.text=="draft "..link and box.focus and not opened)
+            click(panel.rows[2],"LeftButton")
+            assert(not tooltip and not opened and box.text=="draft "..link and (era or requested==3640))
+            shift=false
+            click(panel.rows[2],"LeftButton"); assert(tooltip[1]=="item:3640")
+            C_Item,GetItemInfo,SetItemRef,IsShiftKeyDown,ChatFrameUtil,ChatEdit_GetActiveWindow,ChatFrame_OpenChat=unpack(old,1,7)
+        end
+        local att=AllTheThings
+        AllTheThings=nil
+        view.atlasPins[1].scripts.OnClick()
+        assert(not panel.rows[1]:IsShown() and panel.status:GetText()==Maps:T("ATT_DISABLED"))
+        AllTheThings={SearchForField=function() return {} end}
+        view.atlasPins[1].scripts.OnClick()
+        assert(panel.status:GetText()==Maps:T("ATT_EMPTY") and panel.url:IsShown())
+        AllTheThings.SearchForField=function() error("cache unavailable") end
+        view.atlasPins[1].scripts.OnClick()
+        assert(panel.status:GetText()==Maps:T("ATT_ERROR"))
+        AllTheThings=att
+        for marker,id in ipairs({1696,1666,1717,1716,1663,1720}) do
+            AtlasMaps[key][1]={marker..") Lokaler Name",10001+marker}
+            AtlasMaps_NPC_DB[key]={{marker,10001+marker,200,250}}
+            Maps:FillAtlasPanel(view,key)
+            assert(not panel:IsShown())
+            view.atlasPins[1].scripts.OnClick()
+            assert(searched==id and panel.rows[1]:IsShown())
+        end
+    end
     ATLAS_DDL_CONTINENT,ATLAS_DDL_CONTINENT_EASTERN,ATLAS_DDL_CONTINENT_KALIMDOR="land","east","west"
     Atlas={dropdowns={DropDownLayouts={land={east={key}}}}}
     Maps:OpenAtlasBrowser()
@@ -2259,7 +2372,7 @@ do
     browser.rows[1].scripts.OnClick(); assert(not browser:IsShown() and view.data.atlasKey==key)
     browser.land,browser.size,browser.level=0,0,0
     AtlasMaps[key]=nil; AtlasMaps.CL_TheStockade=oldStock; AtlasMaps_NPC_DB[key]=nil
-    Atlas,AtlasLoot,GameTooltip.AddLine=savedAtlas,savedLoot,savedAdd
+    Atlas,AllTheThings,GameTooltip.AddLine=savedAtlas,savedATT,savedAdd
     Maps:ClosePlace()
     print("PASS Atlas filters, two-way hover, variant selection, ambiguous loot, combat and legend toggle")
     local previousAPI=C_AddOns
@@ -2279,6 +2392,43 @@ do
     UnitPosition=function() return 0,0,0,34 end
     Maps:LayoutPlaceView(); assert(not view.player:IsShown())
     assert(Maps:BuildPlaceStatus():find('; world=34',1,true))
+    do
+        local orig,secret=UnitPosition,issecretvalue
+        local best,pos=C_Map.GetBestMapForUnit,C_Map.GetPlayerMapPosition
+        local restricted={}
+        issecretvalue=function(v) return v==restricted end
+        UnitPosition=function(u) assert(u=="player"); return nil,nil,nil,34 end
+        C_Map.GetBestMapForUnit=function(u) assert(u=="player"); return 947 end
+        local x,y=0,0
+        C_Map.GetPlayerMapPosition=function(id,u)
+            assert(id==947 and u=="player")
+            return {GetXY=function() return x,y end}
+        end
+        assert(Maps:BuildPlaceStatus():find("world=34; uiMap=947; playerXY=unavailable",1,true))
+        x,y=restricted,restricted
+        assert(Maps:BuildPlaceStatus():find("playerXY=restricted",1,true))
+        x,y=.25,.75
+        assert(Maps:BuildPlaceStatus():find("playerXY=0.25000,0.75000",1,true))
+        local mini=C_Minimap
+        C_Map.GetBestMapForUnit=function() return nil end
+        C_Minimap={GetUiMapID=function() return 947 end}
+        assert(Maps:BuildPlaceStatus():find("uiMap=unavailable; miniMap=947; miniXY=0.25000,0.75000",1,true))
+        x=.32
+        assert(Maps:BuildPlaceStatus():find("miniXY=0.32000,0.75000",1,true))
+        x=restricted
+        assert(Maps:BuildPlaceStatus():find("miniXY=restricted",1,true))
+        C_Minimap.GetUiMapID=function() return nil end
+        assert(Maps:BuildPlaceStatus():find("miniMap=unavailable",1,true))
+        C_Minimap.GetUiMapID=function() return restricted end
+        assert(Maps:BuildPlaceStatus():find("miniMap=restricted",1,true))
+        C_Minimap.GetUiMapID=function() error("unsupported") end
+        assert(Maps:BuildPlaceStatus():find("miniMap=error",1,true))
+        C_Minimap=nil
+        assert(Maps:BuildPlaceStatus():find("miniMap=unsupported",1,true))
+        C_Minimap=mini
+        UnitPosition,issecretvalue=orig,secret
+        C_Map.GetBestMapForUnit,C_Map.GetPlayerMapPosition=best,pos
+    end
     view.scripts.OnMouseWheel(nil,1); assert(view.zoom==1.25 and scroll.currentScale==nativeScale)
     local oldX,oldY=cursorX,cursorY
     view.scripts.OnMouseDown(nil,'LeftButton'); cursorX=cursorX+20; cursorY=cursorY-10
@@ -2383,14 +2533,69 @@ do
         assert(pin:IsShown() and pin.entranceKind=="dungeon")
         assert(point[4]==entry[3]*art.layerWidth and point[5]==-entry[4]*art.layerHeight)
     end
+    do
+        local oldID,oldSet,oldControl,oldTom=map.GetMapID,map.SetMapID,IsControlKeyDown,TomTom
+        local oldTooltip=GameTooltip
+        local zone,clicked,waypoint,control=1426
+        map.GetMapID=function() return zone end
+        map.SetMapID=function(_,target) clicked=target end
+        IsControlKeyDown=function() return control end
+        TomTom={AddWaypoint=function(_,id,x,y,options) return {id,x,y,options.title} end,
+            SetCrazyArrow=function(_,point) waypoint=point end}
+        local function Find(from,to)
+            zone=from
+            Maps:UpdatePlaceAnchor()
+            for _,pin in ipairs(Maps.crossingPins) do
+                if pin:IsShown() and pin.route.to==to then return pin end
+            end
+        end
+        local oldInfo=C_Map.GetMapInfo
+        C_Map.GetMapInfo=function(id) return {mapID=id,name="Zone "..id} end
+        local drop=assert(Find(1426,1437))
+        assert(drop.route.note=="DROP" and drop.icon.vertexColor[2]<.3)
+        assert(math.abs(drop:GetWidth()*scroll:GetCanvasScale()-18)<.001)
+        local warning
+        GameTooltip={SetOwner=function() end,SetText=function() end,Show=function() end,Hide=function() end,
+            AddLine=function(_,line) if line==Maps:T("CROSS_DROP") then warning=true end end}
+        drop.scripts.OnEnter(drop); assert(warning)
+        control=false
+        drop.scripts.OnClick(drop,"RightButton")
+        assert(not waypoint and not clicked)
+        control=true
+        drop.scripts.OnClick(drop,"RightButton")
+        assert(not clicked)
+        assert(waypoint[1]==1426 and waypoint[2]==.306 and waypoint[3]==.346)
+        assert(waypoint[4]:find(Maps:T("CROSS_DANGER"),1,true))
+        control=false; waypoint=nil
+        control=true; drop.scripts.OnMouseDown(drop,"RightButton")
+        control=false; drop.scripts.OnClick(drop,"LeftButton")
+        assert(waypoint and not clicked); waypoint=nil
+        combat=true; drop.scripts.OnClick(drop,"LeftButton"); assert(not clicked and not waypoint)
+        combat=false; drop.scripts.OnClick(drop,"LeftButton"); assert(clicked==1437 and not waypoint)
+        assert(not Find(1437,1426) and not drop:IsShown())
+        local bridge=assert(Find(1429,1436))
+        assert(bridge.icon.vertexColor[2]>.7)
+        control=true; bridge.scripts.OnClick(bridge,"RightButton")
+        assert(waypoint[1]==1429 and waypoint[2]==.211 and waypoint[3]==.797)
+        assert(Find(1436,1429) and Find(1432,1437))
+        assert((Find(1433,2548)~=nil)==not era)
+        assert(Find(1433,1429).route.y==(era and .732 or .712))
+        assert(not Find(1415,1437))
+        assert(quick[5].text==Maps:T("CROSSINGS"))
+        quick[5].func(); assert(not Find(1426,1437))
+        quick[5].func(); assert(Find(1426,1437))
+        GameTooltip=oldTooltip
+        C_Map.GetMapInfo=oldInfo
+        map.GetMapID,map.SetMapID,IsControlKeyDown,TomTom=oldID,oldSet,oldControl,oldTom
+    end
     Maps.dungeonPins[90].scripts.OnClick()
     assert(view:IsShown() and view.placeID==90 and not Maps:OpenPlace("gnomerApproach"))
     Maps:ClosePlace()
     UnitPosition=function() return 0,0,0,0 end
     map.GetMapID=function() return 1455 end
     Maps:UpdatePlaceAnchor()
-    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==9 and entries[8].hasArrow)
-    entries[7].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
+    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==10 and entries[9].hasArrow)
+    entries[8].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
     assert(not view.gnomerPortals[1]:IsShown() and not view.gnomerPortals[2]:IsShown())
     -- Raw tram XY needs a quarter-turn into the vertical WMO preview.
     UnitPosition=function() return 34.1,-10.1,0,369 end
@@ -2512,7 +2717,7 @@ do
     end
     assert(not Maps:OpenPlace('oldIronforge'),'the special approach map is restricted to Ironforge and Dun Morogh')
     local overviewEntries=OpenDropdown(Maps.placesDropdown)
-    assert(#overviewEntries==9 and overviewEntries[7].value=='tram','the approach is not offered from overview menus')
+    assert(#overviewEntries==10 and overviewEntries[8].value=='tram','the approach is not offered from overview menus')
     C_Map.GetMapRectOnMap=function() return nil end
     Maps:UpdatePlaceAnchor(); assert(not Maps.placeAnchor:IsShown(),'unknown parent projection must not guess a position')
     map.GetMapID=function() return 1426 end
@@ -2654,6 +2859,11 @@ end
 
 do
     local callbacks,chat={},{}
+    local previousPrint=PatchTools.Print
+    function PatchTools:Print(message)
+        assert(not message:find("PatchToolsMaps|r",1,true))
+        table.insert(chat,"PatchTools: "..message)
+    end
     EventRegistry={RegisterCallback=function(_,event,fn) callbacks[event]=fn end}
     DEFAULT_CHAT_FRAME={AddMessage=function(_,msg) table.insert(chat,msg) end}
     local stamp=1700000000
@@ -2682,7 +2892,7 @@ do
     assert(f.help:GetText()==Maps:T("TRACE_PRIVATE"))
     assert(f.disable:IsShown() and f.privacy:GetText()==Maps:T("TRACE_PRIVACY"))
     assert(not rawget(f,"share"))
-    assert(chat[1]:find(Maps:T("TRACE_FAULT"),1,true))
+    assert(chat[1]:find("PatchTools: "..Maps:T("TRACE_FAULT"),1,true)==1)
     local text=f.report:GetText()
     assert(text:find("Lua Places:164 x1",1,true) and not text:find("PrivateName"))
     assert(text:find("n=2 sum=702.00 avg=351.00 min=350.00 max=352.00",1,true))
@@ -2694,6 +2904,8 @@ do
     stamp=stamp+3600; Maps:RemindMapTrace(); assert(#chat==1)
     IsResting=function() return true end
     Event("PLAYER_UPDATE_RESTING"); assert(#chat==2)
+    assert(chat[2]:find("PatchTools: "..Maps:T("TRACE_READY"),1,true)==1)
+    assert(chat[2]:find("|Haddon:PatchToolsMaps:report",1,true))
     stamp=stamp+3599; Maps:RemindMapTrace(); assert(#chat==2)
     stamp=stamp+1; Maps:RemindMapTrace(); assert(#chat==3)
     IsResting=oldResting
@@ -2729,11 +2941,12 @@ do
     assert(f.report:GetText():find("Detected: ADDON_ACTION_BLOCKED",1,true))
     assert(f.report:GetText():find("Detected: AuraMawBuffs",1,true))
     local code=f.report:GetText():match("PTM1[^\n]+")
-    assert(code:find("PTM1|"..(era and "E" or "F").."|"..Maps.version.."|",1,true)==1)
+    assert(code:find("PTM1|"..(era and "E" or "F").."|0.4.0-terrain.43|",1,true)==1)
     assert(code:find("|AuraMawBuffs",1,true))
     assert(not f.report:GetText():find("PrivateName") and not Maps.db.mapStats)
     Maps.db.mapTrace=true
     Maps:TraceLuaError(errors[1]); Maps:TraceLuaError(errors[2]); Maps:TraceLuaError(errors[5])
     assert(Maps.db.mapStats.faults==2 and Maps:MapReport():find("AuraOutsideCombat n=2"))
+    PatchTools.Print=previousPrint
     print("PASS clickable trace, deferred combat, redaction, trip statistics and snapshot acknowledgement")
 end

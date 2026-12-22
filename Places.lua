@@ -334,12 +334,175 @@ local function DoorPosition(door,mapID,regions)
     end
 end
 
+-- Paired trailheads in tenths of a map percent. Coordinates cross-checked
+-- against the local D4Lib zone crossing data. No runtime addon dependency.
+local function BuildCrossings(forever)
+    local zones={}
+    local function add(from,to,x,y,note)
+        local list=zones[from] or {}
+        zones[from]=list
+        list[#list+1]={from=from,to=to,x=x/1000,y=y/1000,note=note}
+    end
+    local function pair(a,b,x,y,u,v,note)
+        add(a,b,x,y,note)
+        add(b,a,u,v,note)
+    end
+    -- Eastern Kingdoms
+    pair(1429,1436,211,797,621,180)
+    pair(1429,1433,933,724,34,forever and 712 or 732)
+    pair(1429,1453,326,498,forever and 744 or 624,forever and 924 or 724)
+    pair(1431,1436,80,639,680,629)
+    pair(1431,1434,447,880,393,66)
+    pair(1431,1433,943,104,forever and 46 or 86,forever and 852 or 882)
+    pair(1431,1430,885,410,321,354)
+    pair(1430,1435,589,423,38,612)
+    pair(1435,1419,335,749,523,108)
+    pair(1433,1428,forever and 416 or 474,forever and 99 or 144,784,779)
+    pair(1427,1428,337,791,297,405,"BLACKROCK")
+    pair(1427,1418,689,540,54,612)
+    pair(1427,1432,786,175,185,831,"KEY")
+    pair(1432,1418,469,770,512,149)
+    pair(1426,1455,534,352,220,776)
+    pair(1426,1432,844,312,205,175,"NORTH")
+    pair(1426,1432,823,536,216,663,"SOUTH")
+    pair(1432,1437,255,110,561,704,"ALGAZ")
+    -- The drop near Brewnall is not a return route.
+    add(1426,1437,306,346,"DROP")
+    pair(1437,1417,514,104,455,890)
+    pair(1417,1424,210,307,811,562)
+    pair(1424,1421,138,463,664,799)
+    pair(1424,1416,549,114,519,689)
+    pair(1424,1425,847,319,65,616)
+    pair(1425,1422,242,305,654,865)
+    pair(1416,1422,808,343,442,872)
+    pair(1422,1423,698,504,forever and 91 or 119,forever and 618 or 728)
+    pair(1420,1422,835,707,287,576)
+    pair(1420,1421,550,728,678,51)
+    pair(1420,1458,620,651,663,53)
+    -- Kalimdor
+    pair(1411,1454,456,124,525,838)
+    pair(1411,1413,352,425,627,193)
+    add(1454,1413,182,607)
+    pair(1412,1413,forever and 671 or 691,forever and 626 or 606,413,587)
+    pair(1412,1456,forever and 376 or 378,forever and 390 or 330,358,629)
+    pair(1412,1456,forever and 400 or 406,forever and 312 or 202,514,314)
+    pair(1413,1445,499,785,301,472)
+    pair(1413,1441,442,916,323,240,"LIFT")
+    pair(1413,1442,364,276,803,925)
+    pair(1413,1440,489,72,687,869)
+    pair(1438,1457,560,898,304,415)
+    pair(1438,1457,363,545,870,359)
+    pair(1439,1440,434,941,292,149)
+    pair(1439,1440,376,949,207,162)
+    pair(1439,1440,278,930,96,108)
+    pair(1440,1442,424,712,783,429,"TUNNEL")
+    pair(1440,1448,559,303,546,893)
+    pair(1440,1447,943,474,107,754)
+    pair(1448,1452,651,84,280,346,"TIMBER")
+    add(1450,1448,358,725,"TIMBER")
+    pair(1442,1443,305,755,535,60)
+    pair(1443,1444,417,945,450,78)
+    pair(1444,1441,888,412,84,120)
+    pair(1441,1446,750,934,507,225)
+    pair(1446,1449,272,578,706,787)
+    pair(1449,1451,295,224,817,161)
+    if forever then
+        pair(1433,2548,440,110,160,690)
+        pair(1435,2548,675,85,253,710)
+        add(2548,1418,320,300)
+        add(1412,1443,280,227)
+        add(1412,1442,440,130)
+    end
+    return zones
+end
+
+local function CrossingButton(self,canvas)
+    local pin=CreateFrame("Button",nil,canvas)
+    pin:Hide()
+    pin.icon=pin:CreateTexture(nil,"ARTWORK")
+    pin.icon:SetAllPoints(pin)
+    pin.icon:SetTexture("Interface\\AddOns\\PatchToolsMaps\\Media\\Signpost")
+    pin:RegisterForClicks("LeftButtonUp","RightButtonDown")
+    pin.ptmPress=false
+    if pin.SetPropagateMouseClicks then pin:SetPropagateMouseClicks(false) end
+    pin:SetScript("OnMouseDown",function(button,key)
+        button.ptmPress={key=key,ctrl=IsControlKeyDown(),route=button.route}
+    end)
+    pin:SetScript("OnHide",function(button) button.ptmPress=false end)
+    pin:SetScript("OnEnter",function(button)
+        local route=button.route
+        GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
+        GameTooltip:SetText(button.destination,1,1,1,1,true)
+        GameTooltip:AddLine(self:T("CROSSING"),.75,.75,.75)
+        if route.note then
+            local danger=route.note=="DROP"
+            GameTooltip:AddLine(self:T("CROSS_"..route.note),1,danger and .3 or .82,danger and .22 or .35,true)
+        end
+        GameTooltip:AddLine(self:T("CROSS_ACTIONS"),.93,.9,.75,true)
+        GameTooltip:Show()
+    end)
+    pin:SetScript("OnLeave",function() GameTooltip:Hide() end)
+    pin:SetScript("OnClick",function(button,click)
+        local route,press=button.route,button.ptmPress
+        button.ptmPress=false
+        if not route or self.map:GetMapID()~=route.from or (press and press.route~=route) then return end
+        if press then click=press.key end
+        local ctrl=(press and press.ctrl) or IsControlKeyDown()
+        self.lastCrossingInput=(ctrl and "Ctrl+" or "")..tostring(click)
+        if ctrl then
+            if click~="RightButton" then return end
+            local title=button.destination
+            if route.note=="DROP" then title=self:T("CROSS_DANGER").." - "..title end
+            local placed=self:SetMarkerWaypoint(route.from,route.x,route.y,title)
+            self.lastCrossingInput=self.lastCrossingInput..(placed and " waypoint" or " unavailable")
+            if not placed then
+                PatchTools:Print(self:T("CROSS_NO_PIN"))
+            end
+        elseif click=="LeftButton" then
+            if InCombatLockdown() then PatchTools:Print(self:T("CROSS_COMBAT")); return end
+            GameTooltip:Hide()
+            self.zoneFollowPending=nil
+            self.map:SetMapID(route.to)
+        end
+    end)
+    return pin
+end
+
+function Maps:UpdateCrossings(mapID,layer,level,scale)
+    local rows=layer and self.db.zoneCrossings and self.crossings[mapID]
+    local canvas=self.map:GetCanvas()
+    for i,pin in ipairs(self.crossingPins) do
+        local route=rows and rows[i]
+        if not route or layer.layerWidth<=0 or layer.layerHeight<=0 then
+            if pin:IsShown() then pin:Hide() end
+            pin.route=nil
+        else
+            if pin:GetFrameLevel()~=level then pin:SetFrameLevel(level) end
+            if route~=pin.route or not pin:IsShown() or pin.w~=layer.layerWidth or pin.h~=layer.layerHeight then
+                local info=C_Map.GetMapInfo and C_Map.GetMapInfo(route.to)
+                if info and info.name then
+                    pin.route,pin.destination=route,info.name
+                    pin.w,pin.h=layer.layerWidth,layer.layerHeight
+                    pin:ClearAllPoints()
+                    pin:SetPoint("CENTER",canvas,"TOPLEFT",route.x*pin.w,-route.y*pin.h)
+                    if route.note=="DROP" then pin.icon:SetVertexColor(1,.24,.15)
+                    else pin.icon:SetVertexColor(1,.79,.32) end
+                    self:SizeMarker(pin,canvas,18,scale)
+                    pin:Show()
+                else pin:Hide(); pin.route=nil end
+            end
+        end
+    end
+end
+
 function Maps:UpdateDungeonEntrances(level,scale)
     if not self.dungeonPins then return end
     local mapID=self.map:GetMapID()
     local visible=self.map:IsShown() and self:UseCustomFrame() and not self.placeView:IsShown()
     local layers=visible and C_Map.GetMapArtLayers(mapID)
     local layer=layers and layers[self:GetReadyLayerIndex() or 1]
+    self:UpdateCrossings(mapID,layer,level,scale)
+    if self.rareOverlay then self.rareOverlay:Draw(self,mapID,layer,level,scale) end
     local regions=self.terrainCatalog[PatchTools.isForever and "forever" or "era"].maps
     for _,door in ipairs(dungeonDoors) do
         local pin=self.dungeonPins[door.id]
@@ -459,8 +622,35 @@ function Maps:FlushTramDestination()
     else self.tramDestination=nil end
 end
 
+-- Check the player's native map separately from the map being browsed.
+local function hidden(v)
+    return issecretvalue and issecretvalue(v)
+end
+local function playerMapProbe(label,xyLabel,lookup,...)
+    local prefix=label.."="
+    if type(lookup)~="function" then return prefix.."unsupported" end
+    local ok,id=pcall(lookup,...)
+    if not ok then return prefix.."error" end
+    if hidden(id) then return prefix.."restricted" end
+    if type(id)~="number" or not (id>0 and id<math.huge) then return prefix.."unavailable" end
+    local result=prefix..id.."; "..xyLabel.."="
+    if not C_Map or not C_Map.GetPlayerMapPosition then return result.."unsupported" end
+    local success,pos=pcall(C_Map.GetPlayerMapPosition,id,"player")
+    if not success then return result.."error" end
+    if hidden(pos) then return result.."restricted" end
+    if not pos then return result.."unavailable" end
+    local valid,x,y=pcall(pos.GetXY,pos)
+    if not valid then return result.."error" end
+    if hidden(x) or hidden(y) then return result.."restricted" end
+    if type(x)=="number" and type(y)=="number" and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0) then
+        return result..("%.5f,%.5f"):format(x,y)
+    end
+    return result.."unavailable"
+end
+
 function Maps:BuildPlaceStatus()
     local text="Places: view="..tostring(self.placeView and self.placeView:IsShown() and self.placeView.placeID or "none")
+    if self.lastCrossingInput then text=text.."; crossing="..self.lastCrossingInput end
     local view=self.placeView
     if view and view:IsShown() then
         text=text.."; zoom="..tostring(view.zoom).."; pan="..tostring(view.panX)..","..tostring(view.panY)
@@ -468,9 +658,24 @@ function Maps:BuildPlaceStatus()
     end
     if type(UnitPosition)=="function" then
         local ok,north,west,z,worldID=pcall(UnitPosition,"player")
-        if ok then return text.."; position="..tostring(north)..","..tostring(west)..","..tostring(z).."; world="..tostring(worldID) end
+        if ok and not hidden(worldID) then
+            if hidden(north) or hidden(west) or hidden(z) then
+                text=text.."; position=restricted"
+            else
+                text=text.."; position="..tostring(north)..","..tostring(west)..","..tostring(z)
+            end
+            text=text.."; world="..tostring(worldID)
+            if type(worldID)~="number" or not atlasKeys[worldID] then return text end
+        else
+            text=text.."; position=unavailable"
+        end
+    else
+        text=text.."; position=unavailable"
     end
-    return text.."; position=unavailable"
+    -- A minimap ID can exist even when the world map lookup returned nil.
+    -- Neither the instance ID nor the browsed map identifies the player's floor.
+    return text.."; "..playerMapProbe("uiMap","playerXY",C_Map and C_Map.GetBestMapForUnit,"player")
+        .."; "..playerMapProbe("miniMap","miniXY",C_Minimap and C_Minimap.GetUiMapID)
 end
 
 -- Unlike C_Map percentages, UnitPosition remains available in the tram.
@@ -529,6 +734,7 @@ function Maps:InstallQuickMenu()
             Toggle("centerOnZoom","CENTER_ZOOM",nativeOnly)
             Toggle("followPlayer","FOLLOW_VIEW",nativeOnly)
             Toggle("followPlayerZone","FOLLOW_ZONE")
+            Toggle("zoneCrossings","CROSSINGS")
             Entry("QUICK_TERRAIN",function() self:ToggleTerrainPrototype() end,self.db.terrainPrototype==true,not self:TerrainAvailable())
             Entry("QUICK_OPTIONS",function() PatchTools:OpenOptions(); PatchTools:SelectOptionsPage("maps") end)
         end
@@ -696,6 +902,11 @@ function Maps:InstallPlaces()
     end)
     view:Hide()
     local anchor=CreateFrame("Button",nil,self.map:GetCanvas())
+    self.crossings=BuildCrossings(PatchTools.isForever)
+    self.crossingPins={}
+    local capacity=0
+    for _,rows in pairs(self.crossings) do capacity=math.max(capacity,#rows) end
+    for i=1,capacity do self.crossingPins[i]=CrossingButton(self,self.map:GetCanvas()) end
     self.dungeonPins={}
     for _,door in ipairs(dungeonDoors) do
         local pin=CreateFrame("Button",nil,self.map:GetCanvas())

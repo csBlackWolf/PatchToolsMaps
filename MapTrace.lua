@@ -147,12 +147,47 @@ local function Location(entry)
     return file,line
 end
 
-local function Security(lines,object,label,key)
+local function Ownership(object,key)
     if not object or type(issecurevariable)~="function" then return end
     local ok,secure,owner=pcall(issecurevariable,object,key)
     if not ok or (issecretvalue and issecretvalue(secure)) then return end
-    local state=secure and "secure" or Plain(owner)=="PatchToolsMaps" and "PatchToolsMaps" or "other"
-    lines[#lines+1]=label.."."..key.."="..state
+    return secure and "secure" or Plain(owner)=="PatchToolsMaps" and "PatchToolsMaps" or "other"
+end
+local function Security(lines,object,label,key)
+    local state=Ownership(object,key)
+    if state then lines[#lines+1]=label.."."..key.."="..state end
+end
+
+-- Volatile history, oldest first on export. No stack text, unit data or absolute times.
+local codes={secure="S",PatchToolsMaps="M",other="O"}
+local function State(object,key)
+    return codes[Ownership(object,key)] or "U"
+end
+local function Age(now,thenTime)
+    return thenTime and math.min(999999,math.max(0,math.floor((now-thenTime)*10))) or "-"
+end
+function Maps:TraceMapStep(step,freeze)
+    if not self.db or not self.db.mapTrace then return end
+    local now=GetTime()
+    local shown=self.map and self.map:IsShown()
+    if step=="Hide" then self.traceHiddenAt=now elseif shown then self.traceHiddenAt=nil end
+    local scroll=self.map and self.map.ScrollContainer
+    local states=State(EditModeManagerFrame,"editModeSystemAnchorDirty")
+        ..State(ObjectiveTrackerFrame,"Update")..State(_G,"ShouldShowMawBuffs")
+        ..State(scroll,"currentScale")..State(scroll,"currentScrollX")..State(scroll,"currentScrollY")
+    local history=self.traceHistory or {head=0}
+    self.traceHistory=history
+    history.head=history.head%20+1
+    history[history.head]={time=now,step=step,states=states,combat=InCombatLockdown() and 1 or 0,shown=shown and 1 or 0}
+    if not freeze then return end
+    local rows={"HiddenDs "..Age(now,self.traceHiddenAt)}
+    for offset=1,20 do
+        local row=history[(history.head+offset-1)%20+1]
+        if row then
+            rows[#rows+1]=("Step %s %d %d %d %s"):format(row.step,Age(now,row.time),row.combat,row.shown,row.states)
+        end
+    end
+    self.traceSnapshot=rows
 end
 
 local function Snapshot(lines)
@@ -186,7 +221,7 @@ local function Snapshot(lines)
 end
 
 -- Keep the deployed PTM1/PTM2 parser compatible with the public alpha.
-local reportVersion = "0.4.0-terrain.43"
+local reportVersion = "0.4.0-terrain.44"
 function Maps:MapReport(manual)
     if not self.db.mapTrace and not manual then return "" end
     local stats=self.db.mapTrace and Stats(self) or {}
@@ -205,6 +240,7 @@ function Maps:MapReport(manual)
         for _,id in ipairs(ids) do lines[#lines+1]="Detected: "..id end
     end
     if not self.db.mapTrace then return table.concat(lines,"\n") end
+    for _,line in ipairs(self.traceSnapshot or {}) do lines[#lines+1]=line end
     for _,key in ipairs({"AuraEditMode","AuraMawBuffs","AuraSecret","AuraCombat","AuraOutsideCombat","AuraMapOpen","AuraMapClosed","Refresh","Terrain","Transport","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN","LuaErrors"}) do
         local row=stats[key]
         local line=key.." n="..(row and row.n or 0)
@@ -245,6 +281,7 @@ end
 
 function Maps:ClearMapTrace()
     self.sessionFaults,self.faultPending,self.nextFaultNotice=nil,nil,nil
+    self.traceSnapshot,self.traceHistory,self.traceHiddenAt=nil,nil,nil
     self.db.mapStats=nil
     self.checkedClocks=nil
     self.tripStarts=nil
@@ -262,6 +299,14 @@ function Maps:TraceLuaError(entry)
     if fault then
         self:QueueMapFault(fault)
         if not self.db.mapTrace then return end
+        local stack=Plain(entry.stack)
+        local path=fault
+        if fault=="AuraSecret" then
+            if stack:find("Blizzard_ObjectiveTracker",1,true) then path="AuraTracker"
+            elseif stack:find("Blizzard_EditMode",1,true) then path="AuraLayout"
+            elseif stack:find("Blizzard_MawBuffs",1,true) then path="AuraBuffs" end
+        end
+        self:TraceMapStep(path,true)
         self:RecordMapMetric(fault)
         self:RecordMapMetric(InCombatLockdown() and "AuraCombat" or "AuraOutsideCombat",nil,true)
         self:RecordMapMetric(self.map and self.map:IsShown() and "AuraMapOpen" or "AuraMapClosed",nil,true)

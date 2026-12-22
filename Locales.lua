@@ -1,6 +1,6 @@
 local _, Maps = ...
 _G.PatchToolsMaps = Maps
-Maps.version = "0.4.0-alpha.1"
+Maps.version = "0.4.0-alpha.2"
 local en = {
     CROSSINGS="Zone crossings",
     CROSSING="Zone crossing",

@@ -40,7 +40,12 @@ export function diagnostics(text) {
       if(list.includes(m[2])) return;
       list.push(m[2]);
     } else if(!data.recording) return;
-    else if((m=/^(AuraEditMode|AuraMawBuffs|AuraSecret|AuraCombat|AuraOutsideCombat|AuraMapOpen|AuraMapClosed|Refresh|Terrain|Transport|ADDON_ACTION_BLOCKED|ADDON_ACTION_FORBIDDEN|LuaErrors) n=(\d{1,12})(?: avg=(\d{1,10}\.\d{3}) ms max=(\d{1,10}\.\d{3}) ms)?$/.exec(line))) {
+    else if((m=/^HiddenDs (-|\d{1,6})$/.exec(line)) && !data.steps) {
+      data.hiddenDs=m[1]==="-"?null:+m[1];
+      data.steps=[];
+    } else if((m=/^Step (Attach|Show|Hide|Zone|MapChange|Refresh|Layout|Wheel|CombatStart|CombatEnd|Deferred|Blocked|Forbidden|AuraEditMode|AuraMawBuffs|AuraSecret|AuraTracker|AuraLayout|AuraBuffs) (\d{1,6}) ([01]) ([01]) ([SMOU]{6})$/.exec(line)) && data.steps && data.steps.length<20) {
+      data.steps.push({event:m[1],ageDs:+m[2],combat:m[3]==="1",shown:m[4]==="1",states:m[5]});
+    } else if((m=/^(AuraEditMode|AuraMawBuffs|AuraSecret|AuraCombat|AuraOutsideCombat|AuraMapOpen|AuraMapClosed|Refresh|Terrain|Transport|ADDON_ACTION_BLOCKED|ADDON_ACTION_FORBIDDEN|LuaErrors) n=(\d{1,12})(?: avg=(\d{1,10}\.\d{3}) ms max=(\d{1,10}\.\d{3}) ms)?$/.exec(line))) {
       if(m[1] in data.metrics || +m[3]>+m[4]) return;
       data.metrics[m[1]]={n:+m[2],avgMs:m[3] && +m[3],maxMs:m[4] && +m[4]};
     } else if((m=/^Check ([A-Za-z]+) n=(\d{1,12}) failed=(\d{1,12})$/.exec(line)) && checks.has(m[1])) {

@@ -76,12 +76,19 @@ assert.equal(await submit(pt),201);
 assert.equal(db.prepare("SELECT fault FROM diagnostics ORDER BY id DESC LIMIT 1").get().fault,"Bags.ADDON_ACTION_BLOCKED.UseContainerItem.combat");
 assert.equal(await submit(pt+"\n"+body),201);
 for(const bad of ["Flag player=1","Flag combat=0","Count PT.Unknown:1=1","Bags Hello","Security UseAction=Name",body.replace("Forever","Era")])assert.equal(await submit(pt+"\n"+bad),400);
+const trace=pt+"\n"+body.replace("terrain.42","terrain.44")+"\nHiddenDs 50"+"\nStep Layout 60 0 1 SSUMOO".repeat(19)+"\nStep AuraSecret 0 1 0 SSUMOO";
+assert.equal(await submit(trace),201);
+const snapshot=JSON.parse(db.prepare("SELECT details FROM diagnostics ORDER BY id DESC LIMIT 1").get().details).maps;
+assert.equal(snapshot.hiddenDs,50);
+assert.equal(snapshot.steps.length,20);
+assert.equal(snapshot.steps[19].combat,true);
+for(const bad of [trace+"\nStep Hide 0 0 0 SSSSSS",trace.replace("Layout","PrivateName"),trace.replace("SSUMOO","SECRET"),trace+"\nHiddenDs 0"])assert.equal(await submit(bad),400);
 const fields={};
 const ui={document:{getElementById:id=>fields[id]={},createElement:()=>({}),head:{append:()=>{}}}};
 runInNewContext(page.split("<script>")[1].split("</script>")[0],ui);
 fields.alias.value="";
 assert.doesNotMatch(page,/type="checkbox"|Tageslimit|30 Tagen|Wähle die vollständige/);
-for(const value of [pt,body,body+"\n"+code,code]){
+for(const value of [trace,pt,body,body+"\n"+code,code]){
  fields.input.value=value;
  fields.input.oninput();
  assert.equal(fields.send.disabled,false);

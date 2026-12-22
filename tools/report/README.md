@@ -1,5 +1,12 @@
 # PatchTools private reports
 
+From terrain.44 the optional Maps snapshot lists up to 20 steps oldest first.
+ageDs and hiddenDs are tenths of a second before the latest captured fault.
+A null hiddenDs means no observed close or an open map. States in order cover
+EditMode anchor dirty, tracker Update, ShouldShowMawBuffs, currentScale,
+currentScrollX and currentScrollY. S secure, M Maps, O other, U unavailable.
+These are sampled ownership observations, not proof of the original write.
+
 PT3 accepts a core snapshot with optional Bags and Maps sections. The form and Worker share a field allowlist. Keep it aligned with SuiteReport.lua. Use Get-Reports.ps1 -ReportId PT-000123 for suite reports. Legacy PTM1 and PTM2 submissions keep PTM- IDs.
 
 https://reports.taskwolf.de/ runs on the patchtools-reports Cloudflare Worker.

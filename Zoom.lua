@@ -433,7 +433,7 @@ function Maps:InstallZoom(scroll)
         diagnostic.after=scroll:GetCanvasScale()
         if self.db.mapTrace then self:CheckMap("Zoom",positiveScale(diagnostic.after) and math.abs(diagnostic.after-target)<.0001) end
     end)
-    scroll:HookScript("OnMouseWheel",function() self:RememberZoom(scroll) end)
+    scroll:HookScript("OnMouseWheel",function() self:TraceMapStep("Wheel"); self:RememberZoom(scroll) end)
 end
 
 function Maps:ZoomSettingsChanged()

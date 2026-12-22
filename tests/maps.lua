@@ -2941,12 +2941,31 @@ do
     assert(f.report:GetText():find("Detected: ADDON_ACTION_BLOCKED",1,true))
     assert(f.report:GetText():find("Detected: AuraMawBuffs",1,true))
     local code=f.report:GetText():match("PTM1[^\n]+")
-    assert(code:find("PTM1|"..(era and "E" or "F").."|0.4.0-terrain.43|",1,true)==1)
+    assert(code:find("PTM1|"..(era and "E" or "F").."|0.4.0-terrain.44|",1,true)==1)
     assert(code:find("|AuraMawBuffs",1,true))
     assert(not f.report:GetText():find("PrivateName") and not Maps.db.mapStats)
     Maps.db.mapTrace=true
     Maps:TraceLuaError(errors[1]); Maps:TraceLuaError(errors[2]); Maps:TraceLuaError(errors[5])
     assert(Maps.db.mapStats.faults==2 and Maps:MapReport():find("AuraOutsideCombat n=2"))
+    local previousTime,previousSecurity,refresh=GetTime,issecurevariable,Maps.Refresh
+    local refreshes=0
+    Maps.Refresh=function(...) refreshes=refreshes+1; return refresh(...) end
+    map:Show(); map:Hide(); refreshes=0
+    for i=1,24 do Maps:TraceMapStep("Wheel") end
+    GetTime=function() return 105 end
+    issecurevariable=function(_,key) if key=="currentScale" then return false,"PatchToolsMaps" end return true end
+    combat=true; Event("PLAYER_REGEN_DISABLED")
+    Maps:TraceLuaError({message=msg,stack="Blizzard_ObjectiveTracker PrivateName"})
+    local snapshot=Maps:MapReport(true)
+    assert(snapshot:find("HiddenDs 50") and snapshot:find("Step AuraTracker 0 1 0 ...M.."))
+    assert(select(2,snapshot:gsub("Step ",""))==20 and not snapshot:find("PrivateName"))
+    combat=false; Event("PLAYER_REGEN_ENABLED")
+    assert(refreshes==0 and not Maps:MapReport():find("Step CombatEnd"))
+    map:Show(); Event("PLAYER_REGEN_ENABLED")
+    assert(refreshes>0)
+    Maps:ClearMapTrace()
+    assert(not Maps.traceHistory and not Maps:MapReport():find("Step "))
+    Maps.Refresh,GetTime,issecurevariable=refresh,previousTime,previousSecurity
     PatchTools.Print=previousPrint
     print("PASS clickable trace, deferred combat, redaction, trip statistics and snapshot acknowledgement")
 end

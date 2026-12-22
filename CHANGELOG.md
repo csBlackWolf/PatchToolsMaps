@@ -1,3 +1,9 @@
+# PatchToolsMaps 0.4.0-alpha.2
+
+- Defer post-combat window layout until the hidden map is opened again.
+- Include up to 20 recent map events, relative times and security states in optional diagnostics for aura errors and blocked actions. No raw stacks or player data.
+- Please report recurring combat errors via /patchtools report. Diagnostic build 0.4.0-terrain.44.
+
 # PatchToolsMaps 0.4.0-alpha.1
 
 - Added detailed terrain, zoom memory, player follow, a quick menu and zone crossings.

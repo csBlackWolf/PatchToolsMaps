@@ -8,10 +8,12 @@ function Maps:Refresh(rebuildZoom)
     if rebuildZoom then self.zoomPending=true end
     if not self.map then self:Attach(); return end
     local start=self.db.mapTrace and debugprofilestop and debugprofilestop()
+    self:TraceMapStep("Refresh")
     if self.customFrame and not (InCombatLockdown and InCombatLockdown()) then self:DiscoverFrameWidgets() end
     if InCombatLockdown and InCombatLockdown() then self:RestoreCombatWindow() end
     self:CaptureScrollSecurity("before window refresh")
     if self.resetPending then self:ResetWindow() else self:ApplyWindow() end
+    self:TraceMapStep("Layout")
     self:CaptureScrollSecurity("after window refresh")
     if InCombatLockdown and InCombatLockdown() then self:RestoreCombatWindow(); self:RestoreCombatFrame() end
     self:ApplyMapOpacity()
@@ -52,6 +54,9 @@ end
 function Maps:Attach()
     if self.map or (InCombatLockdown and InCombatLockdown()) or not WorldMapFrame or not WorldMapFrame.GetCanvas then return end
     self.map=WorldMapFrame
+    self.map:HookScript("OnHide",function() self:TraceMapStep("Hide") end)
+    self.map:HookScript("OnShow",function() self:TraceMapStep("Show") end)
+    self:TraceMapStep("Attach")
     self:InstallZoneFollow()
     if PatchTools then
         PatchTools.diagnosticProviders=PatchTools.diagnosticProviders or {}
@@ -72,6 +77,7 @@ function Maps:Attach()
     if type(self.map.OnMapChanged)=="function" then
         self.zoomMapID=self.map:GetMapID()
         hooksecurefunc(self.map,"OnMapChanged",function()
+            self:TraceMapStep("MapChange")
             local destination=self.map:GetMapID()
             local changed=self.zoomMapID~=destination or self.followFitDestination==destination
                 or (self.rightClickOrigin and self.rightClickOrigin~=destination)
@@ -180,6 +186,7 @@ end
 events:SetScript("OnEvent",function(_,event,name)
     if event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then
         if not (issecretvalue and issecretvalue(name)) and name==addon then
+            Maps:TraceMapStep(event=="ADDON_ACTION_BLOCKED" and "Blocked" or "Forbidden",true)
             Maps:QueueMapFault(event)
             Maps:RecordMapMetric(event)
         end
@@ -188,6 +195,7 @@ events:SetScript("OnEvent",function(_,event,name)
     if event=="ADDON_LOADED" and name==addon then Maps:Initialize()
     elseif Maps.initialized then
         if event=="PLAYER_REGEN_DISABLED" then
+            Maps:TraceMapStep("CombatStart")
             if Maps.resizeGrip and not Maps:CanChangeWindow() then
                 Maps:FinishResize()
                 Maps.moveDriver:SetScript("OnUpdate",nil); Maps.moving=nil; Maps.extraZoomScale=nil
@@ -205,8 +213,16 @@ events:SetScript("OnEvent",function(_,event,name)
             end
         elseif event=="PLAYER_REGEN_ENABLED" then
             if Maps.faultPending then Maps:RemindMapTrace() end
-            Maps:Refresh(); Maps:FlushZoneFollow(); Maps:FlushTramDestination()
+            Maps:TraceMapStep("CombatEnd")
+            -- InstallWindow already refreshes on show. Preserve delayed attachment and explicit resets.
+            if not Maps.map or Maps.map:IsShown() or Maps.resetPending or Maps.closeAfterReset then
+                Maps:Refresh()
+            else
+                Maps:TraceMapStep("Deferred")
+            end
+            Maps:FlushZoneFollow(); Maps:FlushTramDestination()
         elseif event=="ZONE_CHANGED" or event=="ZONE_CHANGED_INDOORS" or event=="ZONE_CHANGED_NEW_AREA" or event=="PLAYER_ENTERING_WORLD" then
+            Maps:TraceMapStep("Zone")
             Maps:PlayerZoneChanged()
         elseif event=="DISPLAY_SIZE_CHANGED" then Maps:Refresh()
         elseif event=="MAP_EXPLORATION_UPDATED" then Maps:RefreshReveal() end

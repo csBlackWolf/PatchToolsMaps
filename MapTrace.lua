@@ -221,7 +221,7 @@ local function Snapshot(lines)
 end
 
 -- Keep the deployed PTM1/PTM2 parser compatible with the public alpha.
-local reportVersion = "0.4.0-terrain.44"
+local reportVersion = "0.4.0-terrain.45"
 function Maps:MapReport(manual)
     if not self.db.mapTrace and not manual then return "" end
     local stats=self.db.mapTrace and Stats(self) or {}

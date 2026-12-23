@@ -1989,15 +1989,34 @@ if not era then
         return function() if not used then used=true; return pin end end
     end
     Maps:InstallCombatPinInput()
-    assert(Maps.pinInputGuard and prototype.CheckMouseButtonPassthrough~=NativeInput)
+    local function CheckTemplates()
+        assert(MapCanvasPinMixin.CheckMouseButtonPassthrough==NativeInput)
+        assert(SuperTrackablePinMixin.UpdateMousePropagation==NativeInput)
+        assert(prototype.CheckMouseButtonPassthrough==NativeInput and prototype.UpdateMousePropagation==NativeInput)
+    end
+    assert(Maps.pinInputGuard)
+    CheckTemplates()
     pin:CheckMouseButtonPassthrough('RightButton'); assert(inputs==1)
     combat=true
     pin:CheckMouseButtonPassthrough('RightButton'); pin:UpdateMousePropagation()
     assert(inputs==1 and Maps.pinInputGuard:PendingCount()==2)
     local fresh={GetMap=pin.GetMap,CheckMouseButtonPassthrough=prototype.CheckMouseButtonPassthrough}
+    fresh.UpdateMousePropagation=prototype.UpdateMousePropagation
+    local forbidden={GetMap=pin.GetMap,IsForbidden=function() return true end,CheckMouseButtonPassthrough=NativeInput}
+    local foreign={GetMap=pin.GetMap,CheckMouseButtonPassthrough=NativeInput}
+    _G.PTTestOtherCanvasPin=foreign
+    local active={[fresh]=true,[forbidden]=true}
+    map.pinPools.first={EnumerateActive=function() return pairs(active) end, AddObject=function() end}
+    scroll:MarkCanvasDirty()
+    fresh:UpdateMousePropagation()
     fresh:CheckMouseButtonPassthrough('RightButton')
-    assert(inputs==1 and Maps.pinInputGuard:PendingCount()==3,
-        'a newly created pin inherits guarded template input before acquisition')
+    assert(inputs==1 and Maps.pinInputGuard:PendingCount()==4,
+        'first active pin is guarded before OnAcquired and passthrough')
+    Maps.pinInputEvents.scripts.OnEvent(nil,'ADDON_LOADED')
+    CheckTemplates()
+    assert(foreign.CheckMouseButtonPassthrough==NativeInput and forbidden.CheckMouseButtonPassthrough==NativeInput)
+    _G.PTTestOtherCanvasPin=nil
+    map.pinPools.first=nil
     Maps:ClearExtraZoom(); Maps.db.extendedZoom=true
     scroll.overview='extended-test'; scroll.currentScale=2
     Wheel(1)
@@ -2005,7 +2024,7 @@ if not era then
         'guarded Forever extended zoom remains available in combat')
     combat=false
     Maps.pinInputEvents.scripts.OnEvent(nil,'PLAYER_REGEN_ENABLED')
-    assert(inputs==4 and Maps.pinInputGuard:PendingCount()==0)
+    assert(inputs==5 and Maps.pinInputGuard:PendingCount()==0)
     -- Questie/HBD retains its high-water marker count after icons are hidden.
     -- Dirtying each marker must not rescan that entire inactive pool.
     local visits=0
@@ -2025,28 +2044,29 @@ if not era then
     combat=true
     largePool:resetFunc(nextPin,true)
     nextPin:CheckMouseButtonPassthrough('RightButton')
-    assert(inputs==4 and Maps.pinInputGuard:PendingCount()==1,
+    assert(inputs==5 and Maps.pinInputGuard:PendingCount()==1,
         'a fresh legacy-pool object is guarded before first acquisition in combat')
     combat=false; Maps.pinInputEvents.scripts.OnEvent(nil,'PLAYER_REGEN_ENABLED')
-    assert(inputs==5)
+    assert(inputs==6)
     local modern={AddObject=function() end,EnumerateInactive=CachedPins}
     map.pinPools.modern=modern; scroll:MarkCanvasDirty()
     local baseline=visits
     local newer={CheckMouseButtonPassthrough=NativeInput,GetMap=pin.GetMap}
     combat=true; modern:AddObject(newer); newer:CheckMouseButtonPassthrough('RightButton')
-    assert(inputs==5 and Maps.pinInputGuard:PendingCount()==1)
+    assert(inputs==6 and Maps.pinInputGuard:PendingCount()==1)
     for i=1,100 do scroll:MarkCanvasDirty() end
     assert(visits==baseline,'modern pools also avoid repeated cached marker scans')
     combat=false; Maps.pinInputEvents.scripts.OnEvent(nil,'PLAYER_REGEN_ENABLED')
-    assert(inputs==6)
+    assert(inputs==7)
     -- A foreign addon can replace a pool callback after installation.
     largePool.resetFunc=function() end
     scroll:MarkCanvasDirty()
     local replacement={CheckMouseButtonPassthrough=NativeInput,GetMap=pin.GetMap}
     combat=true; largePool:resetFunc(replacement,true); replacement:CheckMouseButtonPassthrough('RightButton')
-    assert(inputs==6 and Maps.pinInputGuard:PendingCount()==1)
+    assert(inputs==7 and Maps.pinInputGuard:PendingCount()==1)
     combat=false; Maps.pinInputEvents.scripts.OnEvent(nil,'PLAYER_REGEN_ENABLED')
-    assert(inputs==7)
+    assert(inputs==8)
+    CheckTemplates()
     map.pinPools.questie=nil; map.pinPools.modern=nil
     print('PASS: cached Questie-style pools stay linear while first combat acquisitions remain guarded.')
     Maps:UpdateOptions()
@@ -2941,7 +2961,7 @@ do
     assert(f.report:GetText():find("Detected: ADDON_ACTION_BLOCKED",1,true))
     assert(f.report:GetText():find("Detected: AuraMawBuffs",1,true))
     local code=f.report:GetText():match("PTM1[^\n]+")
-    assert(code:find("PTM1|"..(era and "E" or "F").."|0.4.0-terrain.44|",1,true)==1)
+    assert(code:find("PTM1|"..(era and "E" or "F").."|0.4.0-terrain.45|",1,true)==1)
     assert(code:find("|AuraMawBuffs",1,true))
     assert(not f.report:GetText():find("PrivateName") and not Maps.db.mapStats)
     Maps.db.mapTrace=true

@@ -5,6 +5,10 @@ local _, Maps = ...
 function Maps:InstallCombatPinInput()
     if self.pinInputGuard or not (PatchTools and PatchTools.isForever) then return end
     if not MapCanvasPinMixin or type(MapCanvasPinMixin.CheckMouseButtonPassthrough)~="function" then return end
+    -- The first pin of a newly created pool must be discovered before OnAcquired.
+    -- Without this boundary keep the native zoom fallback.
+    local scroll=self.map.ScrollContainer
+    if not scroll or type(scroll.MarkCanvasDirty)~="function" then return end
     local guard=self.DeferredPinInput.New(self.map,function() return InCombatLockdown() end)
     self.pinInputGuard=guard
     local native={CheckMouseButtonPassthrough=MapCanvasPinMixin.CheckMouseButtonPassthrough}
@@ -12,7 +16,8 @@ function Maps:InstallCombatPinInput()
         native.UpdateMousePropagation=SuperTrackablePinMixin.UpdateMousePropagation
     end
     local function Prepare(object)
-        if type(object)~="table" then return end
+        if type(object)~="table" or type(object.GetMap)~="function"
+            or (object.IsForbidden and object:IsForbidden()) then return end
         for name,method in pairs(native) do
             if rawget(object,name)==method then guard:Wrap(object,name) end
         end
@@ -52,24 +57,18 @@ function Maps:InstallCombatPinInput()
             end
         end
     end
-    local function PrepareTemplates()
-        -- Blizzard copies mixin functions into derived templates before our
-        -- addon loads. Replace only exact copies of the original methods.
-        for _,object in pairs(_G) do Prepare(object) end
-        PreparePools(true)
-    end
-    PrepareTemplates()
-    local scroll=self.map.ScrollContainer
-    if type(scroll.MarkCanvasDirty)=="function" then
-        -- AcquirePin marks the canvas dirty before configuring mouse input.
-        hooksecurefunc(scroll,"MarkCanvasDirty",function() PreparePools(false) end)
-    end
+    -- Only touch concrete world-map pins. Global templates are shared with
+    -- unrelated UI systems, including templates copied by load-on-demand addons.
+    PreparePools(true)
+    -- AcquirePin calls MarkCanvasDirty after acquiring the first pin, before
+    -- OnAcquired and CheckMouseButtonPassthrough. Subsequent pins use pool hooks.
+    hooksecurefunc(scroll,"MarkCanvasDirty",function() PreparePools(false) end)
     local events=CreateFrame("Frame")
     events:RegisterEvent("PLAYER_REGEN_ENABLED")
     events:RegisterEvent("ADDON_LOADED")
     events:SetScript("OnEvent",function(_,event)
         if event=="PLAYER_REGEN_ENABLED" then guard:Flush()
-        else C_Timer.After(0,PrepareTemplates) end
+        else C_Timer.After(0,function() PreparePools(true) end) end
     end)
     self.pinInputEvents=events
 end

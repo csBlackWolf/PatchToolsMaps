@@ -1,3 +1,9 @@
+# PatchToolsMaps 0.4.0-alpha.3
+
+- Forever combat test for aura errors in the objective tracker. Global map pin templates are left untouched. Deferred mouse input now applies only to individual world map pins.
+- Please test several fights with the map closed, then open the map in combat and check quest markers and right-click navigation. Use /patchtools report if errors recur.
+- Diagnostic build 0.4.0-terrain.45. Classic Era retains its existing input behavior.
+
 # PatchToolsMaps 0.4.0-alpha.2
 
 - Defer post-combat window layout until the hidden map is opened again.

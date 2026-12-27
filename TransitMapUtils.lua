@@ -48,7 +48,7 @@ local function muEvent(key)
     if Maps.db.mapTrace then Maps:CheckMap(key) end
 end
 
-function T:ReceiveMapUtils(msg,sender)
+function T:ReceiveMapUtils(msg,sender,dist)
     if sender==self.me or sender==self.fullName or Maps.db.transportSync==false or type(msg)~="string"
         or type(sender)~="string" or msg:sub(1,2)~="T!" then return end
     muEvent("MUReceived")
@@ -77,6 +77,7 @@ function T:ReceiveMapUtils(msg,sender)
                 self.imported=self.imported or {}
                 self.imported[id]={spec=spec,t=t,p=p}
                 muEvent("MUAccepted")
+                if Maps.db.mapTrace then Maps:RecordTransport(id,self.imported[id],dist,now) end
             end
         end
     end
@@ -85,8 +86,8 @@ end
 
 -- Keep source times for countdowns. Interpolate each leg separately so
 -- differences between route models cannot move a docked vessel out to sea.
-function T:ImportedPhase(id,now,requested)
-    local c=self.imported and self.imported[id]
+function T:ImportedPhase(id,now,requested,sample)
+    local c=sample or (self.imported and self.imported[id])
     if not c or Maps.db.transportSync==false or now-c.t>1800 or c.t>now+2 then return end
     local spec,route=c.spec,self.routes[id]
     local period,arrival,dwell=spec[2],spec[3],spec[4]
@@ -156,6 +157,7 @@ function T:ShareArrival(id,index,stamp)
         local offset=(stamp-spec[3][index])%spec[2]
         self.imported=self.imported or {}
         self.imported[id]={spec=spec,t=stamp,p=offset,own=true}
+        if Maps.db.mapTrace then Maps:RecordTransport(id,self.imported[id],"Local",self:Now()) end
         if mapUtilsLoaded() or not GetChannelName then return end
         local channel=GetChannelName("MapUtils")
         if type(channel)~="number" or channel<=0 then return end

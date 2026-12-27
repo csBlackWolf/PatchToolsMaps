@@ -351,7 +351,7 @@ function Maps:InstallZoom(scroll)
     self.map:HookScript("OnHide",function() self.rightClickOrigin=nil; self.mapChangeTicket=nil; self.fitMapID=nil end)
     scroll:HookScript("OnMouseUp",function(_,button)
         if button=="RightButton" then
-            self:ClearExtraZoom()
+            if not (IsControlKeyDown and IsControlKeyDown()) then self:ClearExtraZoom() end
             self.rightClickOrigin=nil
         end
     end)

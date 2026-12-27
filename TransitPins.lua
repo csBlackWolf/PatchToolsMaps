@@ -47,15 +47,26 @@ local function project(mapID,world,north,west)
     return x,y
 end
 
+-- Native projection can be unavailable even at a dock. Only use terrain
+-- bounds for a served zone on the same continent as the current point.
+local function routePosition(route,mapID,world,north,west,index)
+    local x,y=project(mapID,world,north,west)
+    if x then return x,y end
+    for i,zone in ipairs(route.zones) do
+        if zone==mapID and (not index or index==i) and route.points[route.stops[i][3]][2]==world then
+            local region=Maps.terrainCatalog[PatchTools.isForever and "forever" or "era"].maps[mapID]
+            local b=region and region.bounds
+            if b and north<=b.north and north>=b.south and west<=b.west and west>=b.east then
+                return (b.west-west)/(b.west-b.east),(b.north-north)/(b.north-b.south)
+            end
+            return
+        end
+    end
+end
+
 local function stopPosition(route,index,mapID)
     local pos=route.points[route.stops[index][3]]
-    local x,y=project(mapID,pos[2],pos[3],pos[4])
-    if x or mapID~=route.zones[index] then return x,y end
-    local region=Maps.terrainCatalog[PatchTools.isForever and "forever" or "era"].maps[mapID]
-    if region then
-        local b=region.bounds
-        return (b.west-pos[4])/(b.west-b.east),(b.north-pos[3])/(b.north-b.south)
-    end
+    return routePosition(route,mapID,pos[2],pos[3],pos[4],index)
 end
 
 function T:Pin(key,id,index,parent)
@@ -161,7 +172,7 @@ function T:Draw()
             if phase then
                 local world,n,w=self:Position(id,phase)
                 if world then
-                    local x,y=project(mapID,world,n,w)
+                    local x,y=routePosition(route,mapID,world,n,w)
                     draw(id,nil,x,y,layer.layerWidth,layer.layerHeight,27,clock)
                 end
             end

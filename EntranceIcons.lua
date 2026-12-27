@@ -89,10 +89,60 @@ function Maps:SyncMarkerScale(canvas,scale)
     end
 end
 
--- Always pass zone coordinates, even when the button is on a continent.
+local function HasTomTom()
+    return TomTom and type(TomTom.AddWaypoint)=="function" and type(TomTom.SetCrazyArrow)=="function"
+end
+
+local function WantsTomTom(maps)
+    return maps.db.tomtomCanvas and HasTomTom() and IsControlKeyDown()
+        and not IsShiftKeyDown() and not IsAltKeyDown()
+end
+
+function Maps:UpdateWaypointClick()
+    if self.waypointSurface then
+        self.waypointSurface:SetShown(not not WantsTomTom(self))
+    end
+end
+
+function Maps:InstallWaypointClick()
+    local map=self.map
+    local scroll=map.ScrollContainer
+    local function Handle(_,button,x,y)
+        if button~="RightButton" or not WantsTomTom(self) then return false end
+        if not x or not y then x,y=map:GetNormalizedCursorPosition() end
+        if x and y then
+            self:SetMarkerWaypoint(map:GetMapID(),x,y,("TomTom (%.1f, %.1f)"):format(x*100,y*100))
+        end
+        return true
+    end
+    -- Keep the canvas callback for clicks that reach Blizzard (priority 90).
+    if map.AddCanvasClickHandler then map:AddCanvasClickHandler(Handle,91) end
+    -- Catch the gesture before native mouse-up on empty space. Actual pins
+    -- live above this child of the scroll frame and retain their own clicks.
+    local surface=CreateFrame("Frame",nil,scroll)
+    surface:Hide()
+    if not surface.SetPassThroughButtons then return end
+    self.waypointSurface=surface
+    surface:SetAllPoints(scroll)
+    surface:SetFrameLevel(scroll:GetFrameLevel()+1)
+    surface:EnableMouse(true)
+    if surface.SetMouseMotionEnabled then surface:SetMouseMotionEnabled(false) end
+    -- Set once at attachment outside combat. Only visibility changes later.
+    surface:SetPassThroughButtons("LeftButton","MiddleButton","Button4","Button5")
+    surface:SetScript("OnMouseUp",function(frame,button)
+        if frame:IsMouseOver() then Handle(map,button) end
+    end)
+    local function Update() self:UpdateWaypointClick() end
+    surface:RegisterEvent("MODIFIER_STATE_CHANGED")
+    surface:SetScript("OnEvent",Update)
+    scroll:HookScript("OnShow",Update)
+    Update()
+end
+
+-- Icons pass zone coordinates even on continent maps. Free clicks use the displayed map.
 function Maps:SetMarkerWaypoint(zone,x,y,title)
     if not zone or not x or not y or x<0 or x>1 or y<0 or y>1 then return false end
-    if TomTom and type(TomTom.AddWaypoint)=="function" and type(TomTom.SetCrazyArrow)=="function" then
+    if HasTomTom() then
         local opts={title=title,source="PatchToolsMaps",crazy=false}
         local ok,uid=pcall(TomTom.AddWaypoint,TomTom,zone,x,y,opts)
         -- AddWaypoint returns an existing waypoint without activating its arrow.
@@ -100,7 +150,7 @@ function Maps:SetMarkerWaypoint(zone,x,y,title)
         if ok and uid then success,result=pcall(TomTom.SetCrazyArrow,TomTom,uid,opts.arrivaldistance or 10,title) end
         local accepted=success and result~=false
         if self.db.mapTrace then self:CheckMap("TomTom",not not accepted) end
-        if accepted then return true end
+        return not not accepted -- A failed arrow must not create a second, native pin.
     end
     if not (C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates)
         or (C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(zone)) then

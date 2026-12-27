@@ -24,36 +24,40 @@ function Maps:InstallCombatPinInput()
     end
     local pools=setmetatable({},{__mode="k"})
     local function PreparePools(force)
-        for _,pool in pairs(self.map.pinPools or {}) do
-            local state=pools[pool]
-            if not state then state={}; pools[pool]=state end
-            local hooked=false
-            local changed=false
-            -- Observe the individual object before Acquire returns, rather
-            -- than walking every active AND cached marker on every dirty pin.
-            -- Older pools expose only their reset callback (also called for
-            -- newly created objects); newer pools expose AddObject directly.
-            local names=type(pool.AddObject)=="function" and {"AddObject"} or {"resetFunc","resetterFunc"}
-            for _,name in ipairs(names) do
-                if type(pool[name])=="function" then
-                    hooked=true
-                    if state[name]~=pool[name] then
-                        hooksecurefunc(pool,name,function(_,pin) Prepare(pin) end)
-                        state[name]=pool[name]
-                        changed=true
+        for template,pool in pairs(self.map.pinPools or {}) do
+            -- The native share action calls protected CopyToClipboard. Leave
+            -- both this pool and its pins entirely under Blizzard control.
+            if template ~= "WaypointLocationPinTemplate" then
+                local state=pools[pool]
+                if not state then state={}; pools[pool]=state end
+                local hooked=false
+                local changed=false
+                -- Observe the individual object before Acquire returns, rather
+                -- than walking every active AND cached marker on every dirty pin.
+                -- Older pools expose only their reset callback (also called for
+                -- newly created objects); newer pools expose AddObject directly.
+                local names=type(pool.AddObject)=="function" and {"AddObject"} or {"resetFunc","resetterFunc"}
+                for _,name in ipairs(names) do
+                    if type(pool[name])=="function" then
+                        hooked=true
+                        if state[name]~=pool[name] then
+                            hooksecurefunc(pool,name,function(_,pin) Prepare(pin) end)
+                            state[name]=pool[name]
+                            changed=true
+                        end
                     end
                 end
-            end
-            -- Scan existing pins once, and again after a callback replacement
-            -- or addon load. Unknown pool implementations keep the old safe
-            -- fallback until they offer a per-object callback we can observe.
-            if force or changed or not state.scanned or not hooked then
-                for _,enumerator in ipairs({"EnumerateActive","EnumerateInactive"}) do
-                    if type(pool[enumerator])=="function" then
-                        for pin in pool[enumerator](pool) do Prepare(pin) end
+                -- Scan existing pins once, and again after a callback replacement
+                -- or addon load. Unknown pool implementations keep the old safe
+                -- fallback until they offer a per-object callback we can observe.
+                if force or changed or not state.scanned or not hooked then
+                    for _,enumerator in ipairs({"EnumerateActive","EnumerateInactive"}) do
+                        if type(pool[enumerator])=="function" then
+                            for pin in pool[enumerator](pool) do Prepare(pin) end
+                        end
                     end
+                    state.scanned=true
                 end
-                state.scanned=true
             end
         end
     end

@@ -1,3 +1,9 @@
+# PatchToolsMaps 0.4.0-alpha.4
+
+- Improved waypoint handling on empty map areas, map pin input and ship position estimates.
+- With diagnostics enabled, reports retain the last timer source and age per route after expiry.
+- Use /ptmaps transport history for a local breakdown of sources, channels and timing differences. Use /patchtools report for the regular portal export.
+
 # PatchToolsMaps 0.4.0-alpha.3
 
 - Forever combat test for aura errors in the objective tracker. Global map pin templates are left untouched. Deferred mouse input now applies only to individual world map pins.

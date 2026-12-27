@@ -50,7 +50,7 @@ end
 function T:Receive(prefix,msg,dist,sender)
     if issecretvalue and (issecretvalue(prefix) or issecretvalue(msg) or issecretvalue(dist) or issecretvalue(sender)) then return end
     if prefix=="MapUtils" then
-        if allowed[dist] and dist~="WHISPER" then self:ReceiveMapUtils(msg,sender) end
+        if allowed[dist] and dist~="WHISPER" then self:ReceiveMapUtils(msg,sender,dist) end
         return
     end
     if prefix~=PREFIX or not allowed[dist] or Maps.db.transportSync==false or type(msg)~="string" or #msg>240 then return end
@@ -72,7 +72,7 @@ function T:Receive(prefix,msg,dist,sender)
         local id,t,p,period,lane=body:match("^D|(%d+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|([%-%d%.]+)$")
         if id then
             id,t=tonumber(id),tonumber(t)
-            local accepted=self:Accept(id,t,tonumber(p),tonumber(period),tonumber(lane),self:Now(),false)
+            local accepted=self:Accept(id,t,tonumber(p),tonumber(period),tonumber(lane),self:Now(),false,dist)
             local known=self.clocks[id]
             if accepted or (known and known.t==t) then self.pending[id]=nil end
         end
@@ -111,6 +111,7 @@ function Maps:TransportCommand(action)
         self:SetTransportSync(action=="sync on")
         self:UpdateOptions()
     end
+    if action=="history" then return self:OpenMapTrace(true) end
     local known,total=0,0
     for id in pairs(T.routes) do
         total=total+1
@@ -136,7 +137,7 @@ function Maps:InstallTransit()
             if type(saved)=="table" then
                 for id in pairs(T.routes) do
                     local c=saved[id]
-                    if type(c)=="table" then T:Accept(id,c.t,c.phase,c.period,c.lane,now,c.own==true) end
+                    if type(c)=="table" then T:Accept(id,c.t,c.phase,c.period,c.lane,now,c.own==true,"Restore") end
                 end
             end
             if scope~=T.scope then self.db.transportClocks[scope]=nil end
@@ -154,8 +155,15 @@ function Maps:InstallTransit()
         C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
         C_ChatInfo.RegisterAddonMessagePrefix("MapUtils")
         T.driver:RegisterEvent("CHAT_MSG_ADDON")
-        T.driver:SetScript("OnEvent",function(_,_,...) T:Receive(...) end)
     end
+    if PatchTools.isForever then pcall(T.driver.RegisterEvent,T.driver,"SHARD_TRANSFER") end
+    T.driver:SetScript("OnEvent",function(_,event,...)
+        if event=="SHARD_TRANSFER" then
+            T.prev,T.ride=nil,nil
+            self.tripStarts=nil
+            if self.db.mapTrace then self:RecordTransportTransfer() end
+        elseif event=="CHAT_MSG_ADDON" then T:Receive(...) end
+    end)
     local elapsed=0
     T.driver:SetScript("OnUpdate",function(_,dt)
         elapsed=elapsed+dt

@@ -39,3 +39,9 @@ Recorded in-game checks: Forever Beta 1.60.1 build 70532 and Classic Era 1.15.9 
 For a report, include WoW edition/build, PatchTools and module versions, map/zone, frame choice and steps to reproduce. `/ptmaps status` provides useful details. English and German are welcome. Leave private chat/account information out of screenshots.
 
 [Report a bug / Fehler melden](https://github.com/csBlackWolf/PatchTools/issues/new/choose) · [Developer guide](DEVELOPMENT.md) · [Changelog](CHANGELOG.md) · [Overview / Übersicht](README.md)
+
+## Transport diagnostics
+
+With map diagnostics enabled, /patchtools report includes the last accepted clock for each route even after expiry. An old observation does not reactivate a timer. /ptmaps transport history shows a local summary per route, source and channel. Use the regular report for the portal.
+
+n counts accepted observations. age is in seconds. shifts counts detected world transfers since the latest sample. deltaDs and crossDs are the last comparable remote phase minus the local phase in tenths of a route second, respectively without or with an intervening transfer. A dash means no comparison was possible. A transfer event does not identify a layer. No sender names, positions or message contents are recorded here.

@@ -64,6 +64,7 @@ function Maps:Attach()
     end
     if PatchTools and PatchTools.isForever then self:StartScrollSecurity() end
     self:InstallCombatPinInput()
+    self:InstallWaypointClick()
     self:InstallCustomFrame(self.map)
     self:CaptureScrollSecurity("after custom frame setup")
     self:InstallWindow(self.map)
@@ -125,7 +126,7 @@ function Maps:Initialize()
     end
     self.windowDB=PatchToolsMapsCharacterDB
     if type(self.windowDB.scale)~="number" then self.windowDB.scale=1 end
-    for key,value in pairs({mapTrace=true,movable=true,resizable=true,extendedZoom=true,followPlayerZone=true,zoneCrossings=true,rememberZoom=true,centerOnZoom=false,followPlayer=false,mode="mist"}) do
+    for key,value in pairs({mapTrace=true,movable=true,resizable=true,extendedZoom=true,followPlayerZone=true,zoneCrossings=true,tomtomCanvas=true,rememberZoom=true,centerOnZoom=false,followPlayer=false,mode="mist"}) do
         if type(self.db[key])~=type(value) then self.db[key]=value end
     end
     -- Earlier versions forced Forever to native chrome without offering a

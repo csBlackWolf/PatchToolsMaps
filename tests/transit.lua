@@ -153,6 +153,36 @@ for _,key in ipairs({"293/2","11167/3"}) do
     assert(pin.shown and pin.x>0 and pin.x<1000 and pin.y<0 and pin.y>-660,key)
 end
 assert(not t.pins["293/0"] or not t.pins["293/0"].shown)
+-- Menethil -> Southshore without native projection. After disembarking
+-- the marker must follow the clock, then leave Hillsbrad with the ship.
+do
+    local start, oldMap = now, a.map.GetMapID
+    local id = 11167
+    local r = t.routes[id]
+    function a.map:GetMapID() return 1424 end
+    for step=120,402 do
+        now=start+step/2
+        local world,n,w=t:Position(id,step/2)
+        t:Sample(t:Now(),n,w,world)
+    end
+    assert(t.clocks[id] and t.clocks[id].own)
+    t.prev,t.ride=nil,nil
+    now=start+r.stops[2][1]+30
+    t:Draw()
+    local dock,ship=t.pins["11167/2"],t.pins["11167/0"]
+    assert(dock.shown and ship and ship.shown,"missing docked ship at Southshore")
+    assert(math.abs(ship.x-dock.x)<.01 and math.abs(ship.y-dock.y)<.01)
+    assert(math.abs(ship.x-506.69)<.1 and math.abs(ship.y+464.87)<.1)
+    now=now+45
+    t:Draw()
+    assert(ship.shown and ship.x<dock.x,"ship should sail west without further samples")
+    now=start+315
+    t:Draw()
+    assert(not ship.shown and dock.shown,"Kalimdor ship on Eastern Kingdoms map")
+    now,a.map.GetMapID=start,oldMap
+    t.clocks={}
+    t:Draw()
+end
 local route=t.routes[293]
 local stop=route.stops[2]
 assert(t:Accept(293,t:Now(),stop[1],route.period,0,t:Now(),true))
@@ -246,6 +276,9 @@ for _,flavor in ipairs({"f","e"}) do
     assert(select(3,tr:Phase(1,stamp))==4.5 and select(3,tr:Phase(2,stamp))==-45.4)
     assert(tr:Accept(241,stamp,9,374.394,0,stamp,true))
     assert(math.abs(tr:Phase(241,stamp)-192.9)<.002 and tr:LocalPhase(241,stamp)==9)
+    tr:ShareArrival(241,2,stamp)
+    local details=m:MapReport(false,true)
+    assert(details:find("Transit 241 MapUtils CHANNEL n=1 age=0 shifts=0 deltaDs=100 crossDs=- countdown=1",1,true))
     m:SetTransportSync(false); receive(4,p)
     assert(not tr.imported and not tr:Phase(285,stamp))
 end
@@ -283,4 +316,28 @@ do
         assert(#packets==start+1 and count==1)
     end
     print("PASS opt-in MapUtils announcements, rate limit and offline trace")
+end
+
+do
+    local m=client("History",{mapTrace=true})
+    local tr=m.Transit
+    local start=tr:Now()
+    local p=tr.routes[241].period
+    assert(tr:Accept(241,start,p-2,p,0,start,false,"PARTY"))
+    m:CheckClock(241,tr.clocks[241],"Position")
+    assert(tr:Accept(241,start+1,3,p,0,start+1,true))
+    m:RecordTransportTransfer()
+    assert(tr:Accept(241,start+2,4,p,0,start+2,true))
+    now=now+1900
+    local report=m:MapReport()
+    assert(not tr:LocalPhase(241,tr:Now()))
+    assert(report:find("Clock 241 source=Own age=1898s",1,true))
+    assert(not report:find("Transit 241",1,true))
+    local details=m:MapReport(false,true)
+    assert(details:find("Transit 241 PTM PARTY",1,true))
+    assert(details:find("shifts=1 deltaDs=-40 crossDs=-40 countdown=0 position=1",1,true))
+    assert(not details:find("TestRealm",1,true))
+    m:ClearMapTrace()
+    assert(not m:MapReport(false,true):find("Transit 241",1,true))
+    print("PASS transport history after expiry, wraparound, transfer and reset")
 end

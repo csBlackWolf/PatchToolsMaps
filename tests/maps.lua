@@ -75,6 +75,7 @@ local function Widget(parent)
     end
     function methods:IsMouseOver() return false end
     function methods:IsMouseEnabled() return rawget(self,"mouse")==true end
+    function methods:SetPassThroughButtons(...) self.passed={...} end
     function methods:EnableMouse(value) self.mouse=value end
     function methods:GetScript(key) return self.scripts[key] end
     function methods:SetAttribute(key,value)
@@ -311,6 +312,10 @@ local layer={layerWidth=512,layerHeight=256,tileWidth=256,tileHeight=256}
 C_Map={GetMapArtID=function() return artID end,GetMapArtLayers=function() return {layer} end}
 C_MapExplorationInfo={GetExploredMapTextures=function() return explored end}
 local map=Widget(UIParent)
+function map:AddCanvasClickHandler(handler,priority)
+    assert(priority>90 and not rawget(self,'waypointClick'))
+    self.waypointClick=handler
+end
 WorldMapFrame=map
 local nativeDragCalls=0
 if era then
@@ -2006,6 +2011,10 @@ if not era then
     local foreign={GetMap=pin.GetMap,CheckMouseButtonPassthrough=NativeInput}
     _G.PTTestOtherCanvasPin=foreign
     local active={[fresh]=true,[forbidden]=true}
+    local nativeWaypoint={GetMap=pin.GetMap,CheckMouseButtonPassthrough=NativeInput}
+    local add=function() end
+    map.pinPools.WaypointLocationPinTemplate={AddObject=add,
+        EnumerateActive=function() return pairs({[nativeWaypoint]=true}) end}
     map.pinPools.first={EnumerateActive=function() return pairs(active) end, AddObject=function() end}
     scroll:MarkCanvasDirty()
     fresh:UpdateMousePropagation()
@@ -2016,6 +2025,8 @@ if not era then
     CheckTemplates()
     assert(foreign.CheckMouseButtonPassthrough==NativeInput and forbidden.CheckMouseButtonPassthrough==NativeInput)
     _G.PTTestOtherCanvasPin=nil
+    assert(nativeWaypoint.CheckMouseButtonPassthrough==NativeInput and map.pinPools.WaypointLocationPinTemplate.AddObject==add)
+    map.pinPools.WaypointLocationPinTemplate=nil
     map.pinPools.first=nil
     Maps:ClearExtraZoom(); Maps.db.extendedZoom=true
     scroll.overview='extended-test'; scroll.currentScale=2
@@ -2242,8 +2253,8 @@ do
     ToggleDropDownMenu=function() end
     Maps.mapActions["PatchToolsMaps.quick"].options.onClick()
     local quick=OpenDropdown(Maps.placesDropdown)
-    assert(#quick==9 and quick[9].text==Maps:T("TRACE_EXPORT"))
-    quick[9].func()
+    assert(#quick==10 and quick[10].text==Maps:T("TRACE_EXPORT"))
+    quick[10].func()
     assert(Maps.traceWindow.url:GetText()=="https://reports.taskwolf.de/")
     assert(Maps.traceWindow:IsShown() and Maps.traceWindow.done:IsShown() and Maps.db.mapStats)
     Maps.traceWindow:Hide()
@@ -2614,8 +2625,8 @@ do
     UnitPosition=function() return 0,0,0,0 end
     map.GetMapID=function() return 1455 end
     Maps:UpdatePlaceAnchor()
-    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==10 and entries[9].hasArrow)
-    entries[8].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
+    local entries=OpenDropdown(Maps.placesDropdown); assert(#entries==11 and entries[10].hasArrow)
+    entries[9].func(); assert(view:IsShown() and view.placeID=='tram' and not view.player:IsShown())
     assert(not view.gnomerPortals[1]:IsShown() and not view.gnomerPortals[2]:IsShown())
     -- Raw tram XY needs a quarter-turn into the vertical WMO preview.
     UnitPosition=function() return 34.1,-10.1,0,369 end
@@ -2675,11 +2686,45 @@ do
         assert(target[1]==1436 and target[2]==.426 and target[3]==.718 and not view:IsShown())
         Maps.tramEntrances[1].scripts.OnClick(nil,"RightButton")
         assert(target[1]==1453 and not view:IsShown())
-        TomTom=nil
+        local oldShift,oldAlt=IsShiftKeyDown,IsAltKeyDown
+        IsShiftKeyDown=function() return false end
+        IsAltKeyDown=IsShiftKeyDown
+        local surface=Maps.waypointSurface
+        local oldCursor=map.GetNormalizedCursorPosition
+        map.GetNormalizedCursorPosition=function() return .357,.522 end
+        surface.IsMouseOver=function() return true end
+        surface.scripts.OnEvent(surface,"MODIFIER_STATE_CHANGED")
+        assert(surface:IsShown() and surface.passed[1]=="LeftButton" and #surface.passed==4)
+        target=nil
+        surface.scripts.OnMouseUp(surface,"RightButton")
+        assert(target[1]==map:GetMapID() and target[2]==.357 and target[3]==.522)
+        map.GetNormalizedCursorPosition=oldCursor
+        assert(quick[6].text==Maps:T("TOMTOM_CANVAS"))
+        quick[6].func()
+        assert(not surface:IsShown() and not map:waypointClick("RightButton",.3,.5))
+        dm.scripts.OnClick(dm,"RightButton")
+        assert(target[1]==1436,"icon shortcuts stay independent")
+        local box=Maps.optionsUI.checks.tomtomCanvas
+        box:SetChecked(true); box.scripts.OnClick(box)
+        assert(surface:IsShown())
+        assert(not map:waypointClick("LeftButton",.3,.5))
+        assert(map:waypointClick("RightButton",.357,.522))
+        assert(target[1]==map:GetMapID() and target[2]==.357 and target[3]==.522)
+        IsShiftKeyDown=function() return true end
+        assert(not map:waypointClick("RightButton",.3,.5))
+        IsShiftKeyDown=IsAltKeyDown
         UiMapPoint={CreateFromCoordinates=function(...) return {...} end}
         C_Map.CanSetUserWaypointOnMap=function(zone) return zone==1436 end
         C_Map.SetUserWaypoint=function(point) target=point end
         C_SuperTrack={SetSuperTrackedUserWaypoint=function(v) tracked=v end}
+        TomTom.SetCrazyArrow=function() error("arrow unavailable") end
+        target=nil
+        dm.scripts.OnClick(dm,"RightButton")
+        assert(not target and not tracked)
+        TomTom=nil
+        Maps:UpdateWaypointClick(); assert(not surface:IsShown())
+        assert(not map:waypointClick("RightButton",.3,.5))
+        IsShiftKeyDown,IsAltKeyDown=oldShift,oldAlt
         dm.scripts.OnClick(dm,"RightButton")
         assert(target[1]==1436 and target[2]==.426 and tracked)
         target=nil
@@ -2737,7 +2782,7 @@ do
     end
     assert(not Maps:OpenPlace('oldIronforge'),'the special approach map is restricted to Ironforge and Dun Morogh')
     local overviewEntries=OpenDropdown(Maps.placesDropdown)
-    assert(#overviewEntries==10 and overviewEntries[8].value=='tram','the approach is not offered from overview menus')
+    assert(#overviewEntries==11 and overviewEntries[9].value=='tram','the approach is not offered from overview menus')
     C_Map.GetMapRectOnMap=function() return nil end
     Maps:UpdatePlaceAnchor(); assert(not Maps.placeAnchor:IsShown(),'unknown parent projection must not guess a position')
     map.GetMapID=function() return 1426 end
@@ -2961,7 +3006,7 @@ do
     assert(f.report:GetText():find("Detected: ADDON_ACTION_BLOCKED",1,true))
     assert(f.report:GetText():find("Detected: AuraMawBuffs",1,true))
     local code=f.report:GetText():match("PTM1[^\n]+")
-    assert(code:find("PTM1|"..(era and "E" or "F").."|0.4.0-terrain.45|",1,true)==1)
+    assert(code:find("PTM1|"..(era and "E" or "F").."|0.4.0-terrain.48|",1,true)==1)
     assert(code:find("|AuraMawBuffs",1,true))
     assert(not f.report:GetText():find("PrivateName") and not Maps.db.mapStats)
     Maps.db.mapTrace=true

@@ -724,6 +724,7 @@ function Maps:InstallQuickMenu()
             local function Toggle(key,label,disabled)
                 Entry(label,function()
                     self.db[key]=not self.db[key]
+                    if key=="tomtomCanvas" then self:UpdateWaypointClick() end
                     if key=="followPlayer" then self.followPaused=nil; self.followLastX=nil end
                     if key=="followPlayerZone" then self.zoneFollowPending=nil end
                     self:UpdateOptions()
@@ -735,6 +736,7 @@ function Maps:InstallQuickMenu()
             Toggle("followPlayer","FOLLOW_VIEW",nativeOnly)
             Toggle("followPlayerZone","FOLLOW_ZONE")
             Toggle("zoneCrossings","CROSSINGS")
+            Toggle("tomtomCanvas","TOMTOM_CANVAS")
             Entry("QUICK_TERRAIN",function() self:ToggleTerrainPrototype() end,self.db.terrainPrototype==true,not self:TerrainAvailable())
             Entry("QUICK_OPTIONS",function() PatchTools:OpenOptions(); PatchTools:SelectOptionsPage("maps") end)
         end

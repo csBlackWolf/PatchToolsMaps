@@ -7,7 +7,7 @@ local function finite(n)
     return type(n)=="number" and n==n and math.abs(n)<math.huge
 end
 
-function Transit:Accept(id, observed, phase, period, lane, now, own)
+function Transit:Accept(id, observed, phase, period, lane, now, own, channel)
     local route=self.routes[id]
     if not route or not finite(observed) or not finite(now) or observed>now+2 or now-observed>TTL
         or not finite(phase) or phase<0 or phase>=route.period or not finite(period)
@@ -15,8 +15,11 @@ function Transit:Accept(id, observed, phase, period, lane, now, own)
     if route.kind=="tram" and math.abs(period-route.period)>.01 then return end
     local prev=self.clocks[id]
     if prev and (prev.t>=observed or (not own and prev.own and now-prev.t<90)) then return end
-    if Maps.db.mapTrace then Maps:CheckMap(own and "OwnClock" or "PTMClock") end
     self.clocks[id]={t=observed,phase=phase,period=period,lane=lane,own=own}
+    if Maps.db.mapTrace and channel~="Restore" then
+        Maps:CheckMap(own and "OwnClock" or "PTMClock")
+        Maps:RecordTransport(id,self.clocks[id],channel,now)
+    end
     return true
 end
 

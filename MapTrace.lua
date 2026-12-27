@@ -29,6 +29,81 @@ function Maps:CheckMap(key,passed)
     stats.checkCount=(stats.checkCount or 0)+1
 end
 
+-- Only fixed route IDs and distributions survive the session. No sender or packets.
+local paths={CHANNEL=true,GUILD=true,PARTY=true,RAID=true,INSTANCE_CHAT=true,WHISPER=true,Local=true}
+local function ledger(self)
+    local stats=Stats(self)
+    stats.transport=stats.transport or {transfers=0,rows={}}
+    return stats.transport
+end
+function Maps:RecordTransportTransfer()
+    if not self.db.mapTrace then return end
+    local log=ledger(self)
+    log.transfers=math.min(999999,log.transfers+1)
+end
+function Maps:RecordTransport(id,c,channel,now)
+    if not self.db.mapTrace or not self.Transit.routes[id] then return end
+    local source=c.own and "Own" or c.spec and "MapUtils" or "PTM"
+    if c.own then channel="Local" end
+    if not paths[channel] then return end
+    local log=ledger(self)
+    local rows=log.rows[id] or {}
+    log.rows[id]=rows
+    local key=source.."/"..channel
+    local r=rows[key] or {source=source,path=channel,n=0}
+    rows[key]=r
+    r.n,r.t,r.layer=math.min(999999,r.n+1),c.t,log.transfers
+    r.position,r.countdown=false,false
+    self.transportRefs=self.transportRefs or setmetatable({},{__mode="k"})
+    self.transportRefs[c]=r
+    self.transportPairs=self.transportPairs or {}
+    local pair=self.transportPairs[id] or {}
+    self.transportPairs[id]=pair
+    pair[source]=c
+    local own=pair.Own
+    if not own or now-own.t>1800 then return end
+    local tr=self.Transit
+    local period=tr.routes[id].period
+    local function phase(clock)
+        if not clock.spec then return (clock.phase+(now-clock.t)*period/clock.period)%period end
+        return tr:ImportedPhase(id,now,nil,clock)
+    end
+    local base=phase(own)
+    if not base then return end
+    for kind,other in pairs(pair) do
+        if kind~="Own" and (c==own or c==other) and now-other.t<=1800 then
+            local actual=phase(other)
+            local target=self.transportRefs[other]
+            if actual and target then
+                -- Shortest signed offset in nominal route seconds, including wraparound.
+                local delta=math.floor(((actual-base+period/2)%period-period/2)*10+.5)
+                if target.layer~=self.transportRefs[own].layer then target.across=delta else target.delta=delta end
+            end
+        end
+    end
+end
+local function historical(self,id,now,lines)
+    local log=Stats(self).transport
+    local rows=log and log.rows[id]
+    if not rows then return end
+    local newest
+    local keys={}
+    for key in pairs(rows) do keys[#keys+1]=key end
+    table.sort(keys)
+    for _,key in ipairs(keys) do
+        local r=rows[key]
+        if paths[r.path] and (r.source=="Own" or r.source=="PTM" or r.source=="MapUtils") then
+            if not newest or newest.t<r.t then newest=r end
+            if lines then
+                lines[#lines+1]=("Transit %d %s %s n=%d age=%d shifts=%d deltaDs=%s crossDs=%s countdown=%d position=%d"):format(
+                    id,r.source,r.path,r.n,math.max(0,math.floor(now-r.t)),log.transfers-r.layer,
+                    r.delta and ("%d"):format(r.delta) or "-",r.across and ("%d"):format(r.across) or "-",r.countdown and 1 or 0,r.position and 1 or 0)
+            end
+        end
+    end
+    return newest
+end
+
 -- Count each clock once per use, never every animation frame. Keep these
 -- references in memory only. An imported-format local arrival is still ours.
 function Maps:CheckClock(id,clock,kind)
@@ -38,11 +113,13 @@ function Maps:CheckClock(id,clock,kind)
     self.checkedClocks[id]=seen
     if seen[kind]==clock then return end
     seen[kind]=clock
+    local r=self.transportRefs and self.transportRefs[clock]
+    if r and r.t==clock.t then r[kind:lower()]=true end
     local source=clock.own and "Own" or clock.spec and "MU" or "PTM"
     self:CheckMap(source..kind)
 end
 
-local function CheckReport(self,stats,lines)
+local function CheckReport(self,stats,lines,history)
     for _,key in ipairs(checks) do
         local row=stats.checks and stats.checks[key]
         if row then
@@ -65,7 +142,11 @@ local function CheckReport(self,stats,lines)
             clock=transit.clocks[id]
             source=clock.own and "Own" or "PTM"
         end
-        if clock then
+        local last=historical(self,id,now,history and lines)
+        if not clock and last then
+            lines[#lines+1]=("Clock %d source=%s age=%ds countdown=%s position=%s"):format(
+                id,last.source,math.max(0,math.floor(now-last.t)),tostring(last.countdown),tostring(last.position))
+        elseif clock then
             local seen=self.checkedClocks and self.checkedClocks[id]
             lines[#lines+1]=("Clock %d source=%s age=%ds countdown=%s position=%s"):format(
                 id,source,math.max(0,math.floor(now-clock.t)),tostring(seen~=nil and seen.Countdown==clock),
@@ -221,8 +302,8 @@ local function Snapshot(lines)
 end
 
 -- Keep the deployed PTM1/PTM2 parser compatible with the public alpha.
-local reportVersion = "0.4.0-terrain.45"
-function Maps:MapReport(manual)
+local reportVersion = "0.4.0-terrain.48"
+function Maps:MapReport(manual,history)
     if not self.db.mapTrace and not manual then return "" end
     local stats=self.db.mapTrace and Stats(self) or {}
     local lines={"PatchToolsMaps "..reportVersion.." / "..(PatchTools.isForever and "Forever" or "Era")}
@@ -247,7 +328,7 @@ function Maps:MapReport(manual)
         if row and row.max>0 then line=line..(" avg=%.3f ms max=%.3f ms"):format(row.total/row.n,row.max) end
         lines[#lines+1]=line
     end
-    CheckReport(self,stats,lines)
+    CheckReport(self,stats,lines,history)
     for _,fault in ipairs(stats.errors or {}) do
         lines[#lines+1]=("Lua %s:%d x%d"):format(fault.file,fault.line,fault.count)
     end
@@ -284,6 +365,7 @@ function Maps:ClearMapTrace()
     self.traceSnapshot,self.traceHistory,self.traceHiddenAt=nil,nil,nil
     self.db.mapStats=nil
     self.checkedClocks=nil
+    self.transportPairs,self.transportRefs=nil,nil
     self.tripStarts=nil
     if self.traceWindow then
         self.traceWindow.newTrips=nil
@@ -370,7 +452,7 @@ function Maps:InstallMapTrace()
     end
 end
 
-function Maps:OpenMapTrace()
+function Maps:OpenMapTrace(history)
     local f=self.traceWindow
     if not f then
         f=CreateFrame("Frame","PatchToolsMapsTraceWindow",UIParent,"BackdropTemplate")
@@ -445,7 +527,13 @@ function Maps:OpenMapTrace()
     f.close:SetPoint("BOTTOM",self.db.mapTrace and 92 or 0,18)
     f.help:SetText(self:T("TRACE_PRIVATE"))
     f.url:SetText(url)
-    f.report:SetText(report)
+    if history and self.db.mapTrace then
+        f.report:SetText(self:MapReport(true,true))
+        f.url:SetText("/ptmaps transport history")
+        f.help:SetText(self:T("TRANSIT_HISTORY"))
+        f.done:Hide()
+        f.close:SetPoint("BOTTOM",0,18)
+    else f.report:SetText(report) end
     self.faultPending=nil
     f:SetScale(math.min(1,(UIParent:GetWidth()-20)/610,(UIParent:GetHeight()-20)/515))
     f:Show(); f.scroll:SetVerticalScroll(0); f.report:SetFocus(); f.report:HighlightText()

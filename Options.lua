@@ -31,6 +31,7 @@ function Maps:BuildOptions(parent)
             local value=b:GetChecked()==true
             if inverted then value=not value end
             if key=="transportSync" then self:SetTransportSync(value) else self.db[key]=value end
+            if key=="tomtomCanvas" then self:UpdateWaypointClick(); self:UpdateOptions(); return end
             if key=="mapTrace" and not value then self:ClearMapTrace() end
             if key=="followPlayerZone" and not value then self.zoneFollowPending=nil end
             if key=="extendedZoom" then self:ZoomSettingsChanged() else self:Refresh() end
@@ -111,6 +112,7 @@ function Maps:BuildOptions(parent)
     Check("transportPins","TRANSIT_PINS",-350,false,detail)
     Check("transportSync","TRANSIT_SYNC",-385,false,detail)
     Check("shareArrivals","SHARE_ARRIVALS",-460,false,detail)
+    Check("tomtomCanvas","TOMTOM_CANVAS",-495,false,detail)
     Check("mapTrace","TRACE_ENABLE",-45,false,trace)
     Label(trace,self:T("TRACE_INFO"),-95)
     local function Action(key,x,fn)

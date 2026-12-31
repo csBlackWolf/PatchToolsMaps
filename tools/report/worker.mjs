@@ -30,7 +30,7 @@ export function diagnostics(text) {
   const data={bugGrabber:b[2]==="yes",recording:r[1]==="true",customFrame:r[2]==="true",
     security:{},session:[],detected:[],metrics:{},checks:{},clocks:{},lua:{},routes:{}};
   for(const line of rows) {
-    let m;
+    let m; if(line.startsWith('Transfer ')){const a=line.split(' ');if(!data.recording||a.length!==5||!routes.has(a[1])||+a[1]<3||!/^[0-9]{1,4}$/.test(a[2])||+a[2]>1200||!/^[-]?[0-9]{1,4}$/.test(a[3])||Math.abs(+a[3])>2530||!/^[01]$/.test(a[4]))return;const events=data.transfers??=[];if(events.length>=8)return;events.push({route:+a[1],gapDs:+a[2],driftDs:+a[3],worldChanged:+a[4]});continue;} if(line.startsWith('Tram ')){const a=line.split(' '),valid=(i,min,max)=>/^-?[0-9]{1,6}$/.test(a[i])&&+a[i]>=min&&+a[i]<=max,opt=(i,min,max)=>a[i]==='-'||valid(i,min,max),source=i=>['Own','PTM','MapUtils'].includes(a[i]),num=i=>a[i]==='-'?null:+a[i];if(!data.recording||a.length!==13||!valid(1,1,2)||!valid(2,1,2)||!valid(3,400,850)||!opt(4,10,400)||!(a[5]==='-'?a[6]==='-':source(5)&&valid(6,-500,850))||!(a[7]==='-'?a.slice(8,11).every(v=>v==='-'):source(7)&&valid(8,0,1433)&&valid(9,0,300)&&opt(10,0,1))||!valid(11,0,999999)||!opt(12,-717,717))return;const rides=data.tram??=[];if(rides.length>=8)return;rides.push({train:+a[1],destination:+a[2],rideDs:num(3),dwellDs:num(4),prediction:a[5],errorDs:num(6),peer:a[7],offsetDs:num(8),peerAge:num(9),peerAcross:num(10),transfers:num(11),driftDs:num(12)});continue;}
     if(line.startsWith(prefix) && parse(line) && !issue[3]) issue[3]=parse(line)[3];
     else if((m=/^(EditMode\.editModeSystemAnchorDirty|Tracker\.Update|Blizzard\.ShouldShowMawBuffs)=(secure|PatchToolsMaps|other)$/.exec(line))) {
       if(m[1] in data.security) return;

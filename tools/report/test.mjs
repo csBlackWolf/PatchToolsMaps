@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import worker,{parse} from "./worker.mjs";
+import worker,{parse,diagnostics} from "./worker.mjs";
 const code="PTM1|F|0.4.0-terrain.42|70938|AuraEditMode";
 assert(parse(code));
 assert(parse(code.replace("|F|","|E|").replace("AuraEditMode","AtlasPanel:15")));
@@ -40,7 +40,19 @@ const body=[
  "Transport sync=true","Clock 241 source=MapUtils age=2s countdown=true position=false",
  "Lua Places:164 x1","Route 241 (s) n=2 sum=702.00 avg=351.00 min=350.00 max=352.00"
 ].join("\n");
-const full="PTM2\n"+body;
+const tram="Tram 1 2 586 129 PTM -4 MapUtils 712 13 0 2 -7";
+const trip=diagnostics(body+"\n"+tram).data.tram[0];
+assert.equal(trip.offsetDs,712);
+assert.equal(trip.driftDs,-7);
+assert.equal(trip.errorDs,-4);
+assert.ok(diagnostics(body+"\nTram 2 1 583 - - - - - - - 0 -"));
+for(const bad of [tram.replace("PTM","Alice"),tram.replace("712","9999"),tram.replace("1 2","3 2"),Array(9).fill(tram).join("\n")])assert.ok(!diagnostics(body+"\n"+bad));
+const change="Transfer 241 76 -3 1";
+assert.equal(diagnostics(body+"\n"+change).data.transfers[0].driftDs,-3);
+for(const bad of ["Transfer 1 5 0 1","Transfer 241 1201 1 1","Transfer 285 5 Alice 1"])assert.ok(!diagnostics(body+"\n"+bad));
+const suiteTram="PT3|F|0.10.0-alpha.3|70938\nFlag suiteTrace=1\nFlag combat=0\n"+body+"\n"+tram;
+assert.equal((await import("./worker.mjs")).suite(suiteTram).data.maps.tram[0].rideDs,586);
+const full="PTM2\n"+body+"\n"+tram;
 for(const bad of ["Player Alice","Check Friend n=1 failed=0","Tracker.Update=secure",
  "Lua Private:123 x1",code.replace("|F|","|E|"),"Check MUOld n=1 failed=2"])assert.equal(await submit(full+"\n"+bad),400);
 assert.equal(await submit("X".repeat(34000)),413);
@@ -49,6 +61,7 @@ assert.equal(await submit(full+"\n"+code),201);
 const stored=JSON.parse(db.prepare("SELECT details FROM diagnostics").get().details);
 assert.equal(stored.checks.MUAccepted.failed,1);
 assert.equal(stored.clocks["241"].source,"MapUtils");
+assert.equal(stored.tram[0].rideDs,586);
 assert.equal(stored.routes["241"].sum,702);
 assert.equal(stored.security["Tracker.Update"],"other");
 db.exec("DELETE FROM reports");

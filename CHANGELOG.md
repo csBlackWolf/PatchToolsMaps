@@ -1,3 +1,10 @@
+# PatchToolsMaps 0.4.0-alpha.5
+
+- With map diagnostics enabled, measure Deeprun Tram ride and dwell times for both tracks, including available forecast errors and relative train timing.
+- Compare ship and zeppelin progress across detected world transfers. These measurements do not adjust live predictions.
+- Share up to eight tram rides and eight transfer comparisons manually with /patchtools report. No player coordinates or passenger names are included.
+- Unified the report dialog with PatchTools and clarified the optional report ID.
+
 # PatchToolsMaps 0.4.0-alpha.4
 
 - Improved waypoint handling on empty map areas, map pin input and ship position estimates.

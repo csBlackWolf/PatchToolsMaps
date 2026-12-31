@@ -2990,6 +2990,11 @@ do
     SlashCmdList.PATCHTOOLSMAPS("report")
     local report=f.report:GetText()
     assert(f.url:GetText()=="https://reports.taskwolf.de/" and report:find("PTM1|",1,true))
+    local build=PT.BuildPortalReport
+    PT.BuildPortalReport=function() return "PT3|synthetic" end
+    callbacks.SetItemRef(nil,"addon:PatchToolsMaps:report")
+    assert(f.report:GetText()=="PT3|synthetic" and not f.done:IsShown() and not f.disable:IsShown())
+    PT.BuildPortalReport=build
     assert(report:find("AuraMawBuffs") and report:find("AuraEditMode") and not report:find("AuraSecret"))
     assert(report:find("AtlasPanel:42") and not report:find("PrivateName") and not Maps.db.mapStats and not Maps.db.mapTrace)
     local n=#chat
@@ -3006,7 +3011,7 @@ do
     assert(f.report:GetText():find("Detected: ADDON_ACTION_BLOCKED",1,true))
     assert(f.report:GetText():find("Detected: AuraMawBuffs",1,true))
     local code=f.report:GetText():match("PTM1[^\n]+")
-    assert(code:find("PTM1|"..(era and "E" or "F").."|0.4.0-terrain.48|",1,true)==1)
+    assert(code:find("PTM1|"..(era and "E" or "F").."|0.4.0-terrain.49|",1,true)==1)
     assert(code:find("|AuraMawBuffs",1,true))
     assert(not f.report:GetText():find("PrivateName") and not Maps.db.mapStats)
     Maps.db.mapTrace=true

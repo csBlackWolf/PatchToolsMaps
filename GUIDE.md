@@ -45,3 +45,5 @@ For a report, include WoW edition/build, PatchTools and module versions, map/zon
 With map diagnostics enabled, /patchtools report includes the last accepted clock for each route even after expiry. An old observation does not reactivate a timer. /ptmaps transport history shows a local summary per route, source and channel. Use the regular report for the portal.
 
 n counts accepted observations. age is in seconds. shifts counts detected world transfers since the latest sample. deltaDs and crossDs are the last comparable remote phase minus the local phase in tenths of a route second, respectively without or with an intervening transfer. A dash means no comparison was possible. A transfer event does not identify a layer. No sender names, positions or message contents are recorded here.
+
+For tram measurements, board before departure and stand still through arrival. Stay aboard for the next departure to measure the stop. With map diagnostics enabled, /patchtools report includes up to eight recent rides and eight ship or zeppelin transfer comparisons. Sharing remains manual.

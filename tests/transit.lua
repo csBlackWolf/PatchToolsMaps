@@ -341,3 +341,62 @@ do
     assert(not m:MapReport(false,true):find("Transit 241",1,true))
     print("PASS transport history after expiry, wraparound, transfer and reset")
 end
+
+do
+    for _,forever in ipairs({true,false}) do
+        PatchTools.isForever=forever
+        local m=client("SyntheticTram",{mapTrace=true})
+        local tr=m.Transit
+        tr.Announce=function() end
+        local start=tr:Now()
+        local function ride(id,departure,reverse,gap)
+            local lane=id==1 and 4.5 or -45.4
+            for i=-6,122 do
+                local step=math.max(0,math.min(118,i))
+                if not gap or i<35 or i>43 then
+                    tr:Sample(departure+i*.5,lane,-11.4+2482.28*(reverse and 118-step or step)/118,369)
+                end
+            end
+        end
+        assert(tr:Accept(1,start,0,143.333,4.5,start,false,"PARTY"))
+        assert(tr:Accept(2,start,71,143.333,-45.4,start,false,"GUILD"))
+        ride(1,start,false)
+        local r=m.db.mapStats.transport.rides
+        assert(#r==1 and r[1].error==4 and r[1].source=="PTM" and r[1].peer=="PTM" and r[1].offset==714)
+        for i=5,26 do tr:Sample(start+59+i*.5,4.5,2470.88,369) end
+        tr:Sample(start+72.5,4.5,2450,369)
+        assert(r[1].dwell==130)
+        m:RecordTransportTransfer()
+        ride(1,start+144,false)
+        assert(r[2].drift==7 and r[2].peerShift==1)
+        ride(2,start+216,true)
+        assert(r[3].id==2 and r[3].stop==2 and r[3].ride==590)
+        ride(2,start+300,true,true)
+        assert(#r==3)
+        assert(m:MapReport():find("Tram 1 1 590 130 PTM 4 PTM 714 59 0 0 -",1,true))
+        for i=1,10 do ride(1,start+500+i*145,false) end
+        assert(#r==8 and not r[8].peer)
+        m:ClearMapTrace()
+        assert(not m.tramSample and not m.tramReference and not m:MapReport():find("Tram ",1,true))
+    end
+    print("PASS both trains, both clients, measured dwell, forecast error, transfers, gaps and expiry")
+end
+
+do
+    PatchTools.isForever=true
+    local m=client("Shift",{mapTrace=true})
+    local tr=m.Transit
+    local period=tr.routes[241].period
+    m:CheckTransferGate(241,100,period-2,0)
+    tr.driver.OnEvent(nil,"SHARD_TRANSFER")
+    m:CheckTransferGate(241,105,3.2,0)
+    assert(m:MapReport():find("Transfer 241 50 -2 0",1,true))
+    m:CheckTransferGate(285,110,40,0)
+    tr.driver.OnEvent(nil,"SHARD_TRANSFER")
+    m:CheckTransferGate(285,120,49,1)
+    assert(m:MapReport():find("Transfer 285 100 10 1",1,true))
+    tr.driver.OnEvent(nil,"SHARD_TRANSFER")
+    m:CheckTransferGate(285,250,51,1)
+    assert(#m.db.mapStats.transport.changes==2)
+    print("PASS ship and zeppelin transfer drift, world transition and stale samples")
+end

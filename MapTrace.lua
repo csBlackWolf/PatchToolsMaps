@@ -39,6 +39,7 @@ end
 function Maps:RecordTransportTransfer()
     if not self.db.mapTrace then return end
     local log=ledger(self)
+    self.tramSample=nil
     log.transfers=math.min(999999,log.transfers+1)
 end
 function Maps:RecordTransport(id,c,channel,now)
@@ -80,6 +81,105 @@ function Maps:RecordTransport(id,c,channel,now)
                 if target.layer~=self.transportRefs[own].layer then target.across=delta else target.delta=delta end
             end
         end
+    end
+end
+-- Only complete stationary-to-stationary rides. Keep observations separate from
+-- live clocks so a new gate sample cannot revise the departure prediction.
+local function ds(seconds)
+    return math.floor(seconds*10+.5)
+end
+local function clockSource(c)
+    return c.own and "Own" or c.spec and "MapUtils" or "PTM"
+end
+local function signed(a,b,p)
+    return (a-b+p/2)%p-p/2
+end
+function Maps:SampleTram(tr,prev,t,x,y,world)
+    local s=self.tramSample
+    self.tramSample=nil
+    if not self.db.mapTrace or world~=369 or not prev or prev.world~=369 then return end
+    local dt=t-prev.t
+    if dt<=0 or dt>1 or math.abs(x-prev.x)>2 then return end
+    local id=math.abs(x-4.5)<20 and 1 or math.abs(x+45.4)<20 and 2
+    if not id then return end
+    local route=tr.routes[id]
+    local log=ledger(self)
+    local speed=(y-prev.y)/dt
+    local station=math.abs(y+11.4)<60 and 2 or math.abs(y-2470.88)<60 and 1
+    if math.abs(speed)>65 then return end
+    if math.abs(speed)<.15 then
+        if not station then return end
+        if s and s.id==id and s.from==station and not s.start then
+            self.tramSample=s
+            return
+        end
+        local arrival=prev.t
+        local stopped={id=id,from=station,since=arrival}
+        self.tramSample=stopped
+        if not s or s.id~=id or not s.start or s.from==station then return end
+        local duration=arrival-s.start
+        if duration<40 or duration>85 then return end
+        local row={id=id,stop=station,ride=ds(duration),source=s.source,shift=log.transfers}
+        if s.expected then row.error=ds(arrival-s.expected) end
+        local other=3-id
+        local phase,_,_,clock=tr:Phase(other,arrival)
+        if phase and clock and arrival-clock.t<=300 and clock.t<=arrival then
+            -- Positive modular phase of train 2 relative to train 1.
+            row.offset=ds(((phase-route.stops[station][1])*(id==1 and 1 or -1))%route.period)
+            row.peer=clockSource(clock)
+            row.peerAge=math.floor(arrival-clock.t)
+            local ref=self.transportRefs and self.transportRefs[clock]
+            row.peerShift=ref and (ref.layer~=log.transfers and 1 or 0)
+        end
+        self.tramReference=self.tramReference or {}
+        local key=id*10+station
+        local last=self.tramReference[key]
+        if last and arrival>last.t and arrival-last.t<=1800 and last.shift~=log.transfers then
+            row.drift=ds(signed(arrival,last.t,route.period))
+        end
+        self.tramReference[key]={t=arrival,shift=log.transfers}
+        log.rides=log.rides or {}
+        if #log.rides>=8 then table.remove(log.rides,1) end
+        table.insert(log.rides,row)
+        stopped.row=row
+        return
+    end
+    if not s or s.id~=id or (s.from==2 and speed<0) or (s.from==1 and speed>0) then return end
+    if not s.start then
+        if prev.t-s.since<1 then return end
+        s.start=prev.t
+        if s.row and s.start-s.since<=40 then s.row.dwell=ds(s.start-s.since) end
+        local wait,at,c=tr:Wait(id,route.stops[3-s.from],s.start)
+        if wait and not at and wait<90 then
+            s.expected=s.start+wait
+            s.source=clockSource(c)
+        end
+    end
+    if t-s.start<=85 then self.tramSample=s end
+end
+-- Compare consecutive personal route crossings only. A change of world
+-- coordinates flags crossings that may also include a loading screen.
+function Maps:CheckTransferGate(id,t,phase,world)
+    local log=ledger(self)
+    local last=self.transferGate
+    self.transferGate={id=id,t=t,phase=phase,world=world,shift=log.transfers}
+    if not last or last.id~=id or last.shift+1~=log.transfers then return end
+    local gap=t-last.t
+    if gap<=0 or gap>120 then return end
+    local delta=signed(last.phase+gap,phase,self.Transit.routes[id].period)
+    log.changes=log.changes or {}
+    if #log.changes>=8 then table.remove(log.changes,1) end
+    table.insert(log.changes,{id=id,gap=ds(gap),drift=ds(delta),changed=world~=last.world and 1 or 0})
+end
+local function tramReport(stats,lines)
+    local log=stats.transport
+    for _,r in ipairs(log and log.changes or {}) do
+        lines[#lines+1]=table.concat({"Transfer",r.id,r.gap,r.drift,r.changed}," ")
+    end
+    if not log or not log.rides then return end
+    for _,r in ipairs(log.rides) do
+        lines[#lines+1]=table.concat({"Tram",r.id,r.stop,r.ride,r.dwell or "-",r.source or "-",r.error or "-",
+            r.peer or "-",r.offset or "-",r.peerAge or "-",r.peerShift or "-",r.shift,r.drift or "-"}," ")
     end
 end
 local function historical(self,id,now,lines)
@@ -302,7 +402,7 @@ local function Snapshot(lines)
 end
 
 -- Keep the deployed PTM1/PTM2 parser compatible with the public alpha.
-local reportVersion = "0.4.0-terrain.48"
+local reportVersion = "0.4.0-terrain.49"
 function Maps:MapReport(manual,history)
     if not self.db.mapTrace and not manual then return "" end
     local stats=self.db.mapTrace and Stats(self) or {}
@@ -329,6 +429,7 @@ function Maps:MapReport(manual,history)
         lines[#lines+1]=line
     end
     CheckReport(self,stats,lines,history)
+    tramReport(stats,lines)
     for _,fault in ipairs(stats.errors or {}) do
         lines[#lines+1]=("Lua %s:%d x%d"):format(fault.file,fault.line,fault.count)
     end
@@ -365,9 +466,13 @@ function Maps:ClearMapTrace()
     self.traceSnapshot,self.traceHistory,self.traceHiddenAt=nil,nil,nil
     self.db.mapStats=nil
     self.checkedClocks=nil
+    self.transferGate=nil
+    self.tramSample,self.tramReference=nil,nil
     self.transportPairs,self.transportRefs=nil,nil
     self.tripStarts=nil
     if self.traceWindow then
+        self.traceWindow.sentChanges=nil
+        self.traceWindow.sentRides=nil
         self.traceWindow.newTrips=nil
         self.traceWindow:Hide()
         self.traceWindow.report:SetText("")
@@ -452,7 +557,12 @@ function Maps:InstallMapTrace()
     end
 end
 
+Maps.supportsSuiteDialog=true
 function Maps:OpenMapTrace(history)
+    if InCombatLockdown and InCombatLockdown() then
+        if PatchTools.T then PatchTools:Print(PatchTools:T("REPORT_COMBAT")) end
+        return
+    end
     local f=self.traceWindow
     if not f then
         f=CreateFrame("Frame","PatchToolsMapsTraceWindow",UIParent,"BackdropTemplate")
@@ -506,6 +616,22 @@ function Maps:OpenMapTrace(history)
                 stats.reportedRounds=f.rounds
                 -- Retire only the samples shown, leaving later measurements intact.
                 stats.trips=f.newTrips
+                if stats.transport and stats.transport.changes and f.sentChanges then
+                    local keep={}
+                    for _,row in ipairs(stats.transport.changes) do
+                        if not f.sentChanges[row] then keep[#keep+1]=row end
+                    end
+                    stats.transport.changes=keep
+                    f.sentChanges=nil
+                end
+                if stats.transport and stats.transport.rides and f.sentRides then
+                    local keep={}
+                    for _,row in ipairs(stats.transport.rides) do
+                        if not f.sentRides[row] or f.sentRides[row]~=(row.dwell or -1) then keep[#keep+1]=row end
+                    end
+                    stats.transport.rides=keep
+                    f.sentRides=nil
+                end
                 stats.reportedChecks=f.checkCount
                 self.db.nextTraceRequest=GetServerTime()+3600
             end
@@ -520,9 +646,13 @@ function Maps:OpenMapTrace(history)
     f.privacy:SetText(self:T(self.db.mapTrace and "TRACE_PRIVACY" or "TRACE_PRIVACY_OFF"))
     f.checkCount=stats.checkCount or 0
     f.done:SetShown(self.db.mapTrace==true)
+    f.sentChanges={}
+    for _,row in ipairs(stats.transport and stats.transport.changes or {}) do f.sentChanges[row]=true end
+    f.sentRides={}
+    for _,row in ipairs(stats.transport and stats.transport.rides or {}) do f.sentRides[row]=row.dwell or -1 end
     f.rounds,f.newTrips=stats.rounds or 0,{}
     f.faults,f.samples=stats.faults or 0,stats.samples or 0
-    local report=self.db.mapTrace and PatchTools.BuildPortalReport and PatchTools:BuildPortalReport() or self:MapReport(true)
+    local report=PatchTools.BuildPortalReport and PatchTools:BuildPortalReport() or self:MapReport(true)
     f.close:ClearAllPoints()
     f.close:SetPoint("BOTTOM",self.db.mapTrace and 92 or 0,18)
     f.help:SetText(self:T("TRACE_PRIVATE"))

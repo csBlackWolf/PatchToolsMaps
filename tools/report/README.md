@@ -62,3 +62,9 @@ diagnostics row. The ID is a reference, never a public access credential.
 Use ./tools/report/Get-Reports.ps1 -ReportId PTM-000001 to look it up.
 An alias, if provided, is an unverified label in diagnose.alias. Never use
 it for authentication or include it in public tickets. Share only the ID.
+
+Maps terrain.49 adds optional maps.tram and maps.transfers arrays, up to eight entries each. Ds means tenths of a second. A dash in the export means missing data. No player identities, timestamps or positions are included in these rows.
+
+Tram destination 1 is Stormwind and 2 is Ironforge. rideDs measures departure to arrival. dwellDs requires observing the next departure continuously. errorDs is actual minus predicted arrival, using the clock available at departure. offsetDs estimates train 2 phase minus train 1 modulo the nominal cycle at arrival using the other train's clock (peer, peerAge in seconds, peerAcross indicates a known intervening transfer). Compare offsets circularly. transfers counts observed transfer events. driftDs compares arrivals on the same track at the same station within 30 minutes across a transfer, modulo the cycle.
+
+For ships and zeppelins, gapDs is elapsed time between consecutive personal crossings on the same route straddling a single detected transfer, at most 120 seconds. driftDs is the signed delay relative to nominal route progress. worldChanged indicates different world IDs at the crossings, not a confirmed loading screen. A transfer event does not identify a layer. Reports can overlap and are not unique player counts.

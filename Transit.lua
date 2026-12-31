@@ -82,6 +82,7 @@ function Transit:Sample(t,x,y,world)
     self.prev=nil
     if not prev or prev.world~=world or t-prev.t>1 or t<=prev.t then self.ride=nil end
     if not finite(x) or not finite(y) or not self.gates[world] then return end
+    if world==369 or Maps.tramSample then Maps:SampleTram(self,prev,t,x,y,world) end
     self.prev={t=t,x=x,y=y,world=world}
     if not prev or prev.world~=world then return end
     local dt=t-prev.t
@@ -117,6 +118,7 @@ function Transit:Sample(t,x,y,world)
         if measured>route.period*.65 and measured<route.period*1.35 then period=measured end
     end
     if self:Accept(best.id,stamp,best.phase,period,world==369 and x or 0,t,true) and self.Announce then
+        if Maps.db.mapTrace and world~=369 then Maps:CheckTransferGate(best.id,stamp,best.phase,world) end
         if Maps.db.mapTrace or (Maps.db.shareArrivals and Maps.db.transportSync~=false) then
             self.ride={id=best.id,world=world,t=t,moving=t}
         end
